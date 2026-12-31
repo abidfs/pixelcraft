@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import type { Settings, ToolId } from "../lib/tools";
+import { memeTextPixelSize, type Settings, type ToolId } from "../lib/tools";
 
 type EditorTool = Extract<ToolId, "resize" | "crop" | "rotate" | "watermark" | "blur" | "edit" | "meme">;
 type DragOperation = "resize" | "crop-move" | "crop-resize" | "effect-move" | "effect-resize" | "watermark" | "meme-top" | "meme-bottom";
@@ -94,7 +94,7 @@ export function ImageEditor({
   const effectRegionRight = effectRegion.x + effectRegion.width;
   const effectRegionBottom = effectRegion.y + effectRegion.height;
   const watermarkFontSize = Math.max(16, Math.round(imageWidth * clamp(settings.watermarkSize, 1, 40) / 100));
-  const memeFontSize = clamp(Math.round(imageWidth * clamp(settings.memeFontSize, 1, 40) / 100), 22, 72);
+  const memeFontSize = memeTextPixelSize(imageWidth, settings.memeFontSize);
 
   useEffect(() => {
     if (tool !== "blur" || settings.effect !== "pixelate" || !imageSize || !imageRef.current) {

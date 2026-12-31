@@ -109,6 +109,12 @@ export const defaultSettings: Settings = {
   memeFontSize: 9,
 };
 
+export function memeTextPixelSize(imageWidth: number, sizePercent: number): number {
+  const width = Number.isFinite(imageWidth) ? Math.max(1, imageWidth) : 1;
+  const percent = Number.isFinite(sizePercent) ? Math.max(1, Math.min(sizePercent, 40)) : 1;
+  return Math.max(1, Math.min(72, Math.round(width * percent / 100)));
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;

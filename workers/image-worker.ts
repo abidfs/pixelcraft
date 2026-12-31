@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import type { Settings, ToolId } from "../lib/tools";
+import { memeTextPixelSize, type Settings, type ToolId } from "../lib/tools";
 
 type RequestMessage = {
   id: number;
@@ -150,7 +150,7 @@ async function run(message: RequestMessage): Promise<ResponseMessage> {
     }
 
     if (tool === "meme") {
-      const fontSize = Math.max(22, Math.min(72, Math.round(canvasWidth * Math.max(1, Math.min(settings.memeFontSize, 40)) / 100)));
+      const fontSize = memeTextPixelSize(canvasWidth, settings.memeFontSize);
       const topX = canvasWidth * Math.max(0, Math.min(settings.memeTopX, 100)) / 100;
       const topY = canvasHeight * Math.max(0, Math.min(settings.memeTopY, 100)) / 100;
       const bottomX = canvasWidth * Math.max(0, Math.min(settings.memeBottomX, 100)) / 100;
