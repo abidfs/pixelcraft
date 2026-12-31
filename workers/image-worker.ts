@@ -94,41 +94,69 @@ async function run(message: RequestMessage): Promise<ResponseMessage> {
       if (tool === "edit") {
         context.filter = `brightness(${settings.brightness}%) contrast(${settings.contrast}%) saturate(${settings.saturation}%)`;
       }
-      if (tool === "blur" && settings.effect === "blur") {
-        context.filter = `blur(${Math.max(0, Math.min(settings.strength, 30))}px)`;
-      }
       context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvasWidth, canvasHeight);
     }
     context.restore();
 
-    if (tool === "blur" && settings.effect === "pixelate") {
-      const scale = Math.max(2, Math.min(64, Math.round(settings.strength)));
-      const mini = new OffscreenCanvas(Math.max(1, Math.ceil(canvasWidth / scale)), Math.max(1, Math.ceil(canvasHeight / scale)));
-      const miniContext = mini.getContext("2d");
-      if (!miniContext) throw new Error("Pixelation is not supported by this browser.");
-      miniContext.drawImage(canvas, 0, 0, mini.width, mini.height);
-      context.imageSmoothingEnabled = false;
-      context.clearRect(0, 0, canvasWidth, canvasHeight);
-      context.drawImage(mini, 0, 0, canvasWidth, canvasHeight);
-      context.imageSmoothingEnabled = true;
+    if (tool === "blur") {
+      const left = Math.max(0, Math.min(99, settings.effectX));
+      const top = Math.max(0, Math.min(99, settings.effectY));
+      const regionWidth = Math.max(1, Math.min(100 - left, settings.effectWidth));
+      const regionHeight = Math.max(1, Math.min(100 - top, settings.effectHeight));
+      const x = Math.round(canvasWidth * left / 100);
+      const y = Math.round(canvasHeight * top / 100);
+      const width = Math.max(1, Math.min(canvasWidth - x, Math.round(canvasWidth * regionWidth / 100)));
+      const height = Math.max(1, Math.min(canvasHeight - y, Math.round(canvasHeight * regionHeight / 100)));
+      const region = { x, y, width, height };
+
+      if (settings.effect === "blur") {
+        context.save();
+        context.beginPath();
+        context.rect(region.x, region.y, region.width, region.height);
+        context.clip();
+        context.translate(settings.flipX ? canvasWidth : 0, settings.flipY ? canvasHeight : 0);
+        context.scale(settings.flipX ? -1 : 1, settings.flipY ? -1 : 1);
+        context.filter = `blur(${Math.max(0, Math.min(settings.strength, 30))}px)`;
+        context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvasWidth, canvasHeight);
+        context.restore();
+      } else {
+        const scale = Math.max(2, Math.min(64, Math.round(settings.strength)));
+        const mini = new OffscreenCanvas(Math.max(1, Math.ceil(region.width / scale)), Math.max(1, Math.ceil(region.height / scale)));
+        const miniContext = mini.getContext("2d");
+        if (!miniContext) throw new Error("Pixelation is not supported by this browser.");
+        miniContext.drawImage(canvas, region.x, region.y, region.width, region.height, 0, 0, mini.width, mini.height);
+        context.save();
+        context.beginPath();
+        context.rect(region.x, region.y, region.width, region.height);
+        context.clip();
+        context.imageSmoothingEnabled = false;
+        context.drawImage(mini, region.x, region.y, region.width, region.height);
+        context.restore();
+      }
     }
 
     if (tool === "watermark") {
       context.save();
-      const fontSize = Math.max(16, Math.round(canvasWidth / 24));
+      const fontSize = Math.max(16, Math.round(canvasWidth * Math.max(1, Math.min(settings.watermarkSize, 40)) / 100));
       context.font = `700 ${fontSize}px Arial, sans-serif`;
       context.textAlign = "right";
       context.fillStyle = `rgba(255,255,255,${Math.max(0, Math.min(settings.watermarkOpacity, 100)) / 100})`;
       context.shadowColor = "rgba(0,0,0,.45)";
       context.shadowBlur = 4;
-      context.fillText(settings.watermark, canvasWidth - fontSize, canvasHeight - fontSize, canvasWidth - fontSize * 2);
+      const x = canvasWidth * Math.max(0, Math.min(settings.watermarkX, 100)) / 100;
+      const y = canvasHeight * Math.max(0, Math.min(settings.watermarkY, 100)) / 100;
+      context.fillText(settings.watermark, x, y, canvasWidth - fontSize * 2);
       context.restore();
     }
 
     if (tool === "meme") {
-      const fontSize = Math.max(22, Math.min(72, Math.round(canvasWidth / 11)));
-      drawText(context, settings.topText, canvasWidth / 2, fontSize * 1.35, canvasWidth * 0.92, fontSize);
-      drawText(context, settings.bottomText, canvasWidth / 2, canvasHeight - fontSize * 0.55, canvasWidth * 0.92, fontSize);
+      const fontSize = Math.max(22, Math.min(72, Math.round(canvasWidth * Math.max(1, Math.min(settings.memeFontSize, 40)) / 100)));
+      const topX = canvasWidth * Math.max(0, Math.min(settings.memeTopX, 100)) / 100;
+      const topY = canvasHeight * Math.max(0, Math.min(settings.memeTopY, 100)) / 100;
+      const bottomX = canvasWidth * Math.max(0, Math.min(settings.memeBottomX, 100)) / 100;
+      const bottomY = canvasHeight * Math.max(0, Math.min(settings.memeBottomY, 100)) / 100;
+      drawText(context, settings.topText, topX, topY, canvasWidth * 0.92, fontSize);
+      drawText(context, settings.bottomText, bottomX, bottomY, canvasWidth * 0.92, fontSize);
     }
 
     const type = outputType(tool, settings, file.type);

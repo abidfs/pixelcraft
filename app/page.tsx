@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, DragEvent, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ImageEditor } from "./image-editor";
 import { defaultSettings, formatBytes, Settings, ToolDefinition, ToolId, tools } from "../lib/tools";
 
 type Output = { blob: Blob; name: string; width: number; height: number; url: string };
@@ -322,6 +323,8 @@ export default function Home() {
   const [activeTool, setActiveTool] = useState<ToolId>("compress");
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [items, setItems] = useState<QueueItem[]>([]);
+  const [previewItemId, setPreviewItemId] = useState<string | null>(null);
+  const [previewDimensions, setPreviewDimensions] = useState<{ itemId: string; width: number; height: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showAllTools, setShowAllTools] = useState(false);
@@ -335,6 +338,10 @@ export default function Home() {
   itemsRef.current = items;
 
   const selectedTool = useMemo(() => tools.find((tool) => tool.id === activeTool)!, [activeTool]);
+  const previewItem = items.find((item) => item.id === previewItemId) ?? items[0];
+  const previewAspect = previewItem && previewDimensions?.itemId === previewItem.id
+    ? previewDimensions.width / previewDimensions.height
+    : undefined;
   const availableCount = items.filter((item) => item.status === "done").length;
   const totalOriginal = items.reduce((total, item) => total + item.file.size, 0);
   const totalOutput = items.reduce((total, item) => total + (item.output?.blob.size ?? 0), 0);
@@ -377,6 +384,10 @@ export default function Home() {
 
   function set<K extends keyof Settings>(key: K, value: Settings[K]) {
     setSettings((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateSettings(patch: Partial<Settings>) {
+    setSettings((current) => ({ ...current, ...patch }));
   }
 
   function addFiles(fileList: FileList | File[]) {
@@ -626,8 +637,27 @@ export default function Home() {
                   <div className="mt-3 text-[10px] text-slate-400">JPEG · PNG · WebP · GIF · Other formats supported by your browser</div>
                 </div>
                 {message && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{message}</p>}
+                {previewItem && (
+                  activeTool === "resize" ||
+                  activeTool === "crop" ||
+                  activeTool === "rotate" ||
+                  activeTool === "watermark" ||
+                  activeTool === "blur" ||
+                  activeTool === "edit" ||
+                  activeTool === "meme"
+                ) && (
+                  <ImageEditor
+                    key={previewItem.id}
+                    src={previewItem.previewUrl}
+                    fileName={previewItem.file.name}
+                    tool={activeTool}
+                    settings={settings}
+                    onChange={updateSettings}
+                    onImageDimensions={(dimensions) => setPreviewDimensions({ itemId: previewItem.id, ...dimensions })}
+                  />
+                )}
                 <div className="xl:hidden">
-                  <ToolSettingsCard tool={activeTool} selectedTool={selectedTool} settings={settings} update={set} />
+                  <ToolSettingsCard tool={activeTool} selectedTool={selectedTool} settings={settings} update={set} imageAspect={previewAspect} />
                 </div>
 
                 {items.length > 0 ? (
@@ -639,11 +669,17 @@ export default function Home() {
                     <ul className="divide-y divide-slate-100">
                       {items.map((item) => (
                         <li key={item.id} className="flex items-center gap-3 px-4 py-3">
-                          <div className="checker flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewItemId(item.id)}
+                            aria-label={`Preview ${item.file.name}`}
+                            aria-pressed={(previewItem?.id ?? items[0]?.id) === item.id}
+                            className={`checker flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-100 ${previewItem?.id === item.id ? "ring-2 ring-accent ring-offset-1" : ""}`}
+                          >
                             {/* The object URL points to a local File selected by the user. */}
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={item.output?.url ?? item.previewUrl} alt="" className="max-h-full max-w-full object-contain" />
-                          </div>
+                          </button>
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-xs font-semibold text-ink">{item.file.name}</div>
                             <div className="mt-0.5 text-[10px] text-slate-400">
@@ -685,7 +721,7 @@ export default function Home() {
               </div>
 
               <div className="hidden xl:block">
-                <ToolSettingsCard tool={activeTool} selectedTool={selectedTool} settings={settings} update={set} />
+                <ToolSettingsCard tool={activeTool} selectedTool={selectedTool} settings={settings} update={set} imageAspect={previewAspect} />
               </div>
             </div>
           </section>
@@ -769,12 +805,14 @@ function ToolSettingsCard({
   tool,
   selectedTool,
   settings,
-  update
+  update,
+  imageAspect
 }: {
   tool: ToolId;
   selectedTool: ToolDefinition;
   settings: Settings;
   update: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+  imageAspect?: number;
 }) {
   return (
     <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
@@ -790,7 +828,7 @@ function ToolSettingsCard({
           {tool === "remove-bg" || tool === "upscale" ? <p className="mt-2 text-[11px] font-medium text-slate-600">No image data will be sent to a server as a fallback.</p> : null}
         </div>
       ) : (
-        <SettingsPanel tool={tool} settings={settings} update={update} />
+        <SettingsPanel tool={tool} settings={settings} update={update} imageAspect={imageAspect} />
       )}
       <div className="mt-5 border-t border-slate-100 pt-4">
         <div className="flex gap-2.5">
@@ -805,17 +843,30 @@ function ToolSettingsCard({
 function SettingsPanel({
   tool,
   settings,
-  update
+  update,
+  imageAspect
 }: {
   tool: ToolId;
   settings: Settings;
   update: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+  imageAspect?: number;
 }) {
   const fieldClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-ink outline-none transition focus:border-accent";
-  const numberField = (label: string, value: number, onChange: (value: number) => void, min = 1, max = 12000) => (
+  const numberField = (label: string, value: number, onChange: (value: number) => void, min = 1, max = 12000, disabled = false) => (
     <label className="block">
       <span className="mb-1.5 block text-[11px] font-medium text-slate-600">{label}</span>
-      <input type="number" min={min} max={max} value={value} onChange={(event) => onChange(Math.max(min, Math.min(max, Number(event.target.value) || min)))} className={fieldClass} />
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => {
+          const nextValue = Number(event.target.value);
+          onChange(Number.isFinite(nextValue) ? Math.max(min, Math.min(max, nextValue)) : min);
+        }}
+        className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400`}
+      />
     </label>
   );
 
@@ -837,9 +888,25 @@ function SettingsPanel({
     </div>;
   }
   if (tool === "resize") {
+    const derivedHeight = imageAspect
+      ? Math.max(1, Math.min(12000, Math.round(settings.width / imageAspect)))
+      : settings.height;
     return <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2">{numberField("Width · px", settings.width, (value) => update("width", value))}{numberField("Height · px", settings.height, (value) => update("height", value))}</div>
-      <div className="flex items-center justify-between border-t border-slate-100 pt-3"><span className="text-xs text-slate-600">Keep aspect ratio</span><Toggle label="Keep aspect ratio" checked={settings.keepAspect} onChange={(value) => update("keepAspect", value)} /></div>
+      <div className="grid grid-cols-2 gap-2">
+        {numberField("Width · px", settings.width, (value) => update("width", value))}
+        {numberField("Height · px", derivedHeight, (value) => update("height", value), 1, 12000, settings.keepAspect && imageAspect !== undefined)}
+      </div>
+      <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+        <span className="text-xs text-slate-600">Keep aspect ratio</span>
+        <Toggle
+          label="Keep aspect ratio"
+          checked={settings.keepAspect}
+          onChange={(value) => {
+            if (!value && imageAspect) update("height", derivedHeight);
+            update("keepAspect", value);
+          }}
+        />
+      </div>
       <p className="text-[10px] leading-4 text-slate-400">With aspect ratio on, height is calculated from the width for each image.</p>
     </div>;
   }
@@ -872,6 +939,7 @@ function SettingsPanel({
         value={String(settings.rotation)}
         onChange={(value) => update("rotation", Number(value))}
         options={[
+          { value: "0", label: "No rotation" },
           { value: "90", label: "90° clockwise" },
           { value: "180", label: "180°" },
           { value: "270", label: "90° counter-clockwise" }
@@ -885,7 +953,12 @@ function SettingsPanel({
     return <div className="space-y-4">
       <label className="block"><span className="mb-1.5 block text-[11px] font-medium text-slate-600">Watermark text</span><input maxLength={100} value={settings.watermark} onChange={(event) => update("watermark", event.target.value)} className={fieldClass} /></label>
       <Slider label="Opacity" value={settings.watermarkOpacity} min={5} max={100} suffix="%" onChange={(value) => update("watermarkOpacity", value)} />
-      <p className="text-[10px] leading-4 text-slate-400">Placed in the lower-right corner with a subtle shadow.</p>
+      <div className="grid grid-cols-2 gap-2">
+        {numberField("Position X · %", settings.watermarkX, (value) => update("watermarkX", value), 0, 100)}
+        {numberField("Position Y · %", settings.watermarkY, (value) => update("watermarkY", value), 0, 100)}
+        {numberField("Text size · %", settings.watermarkSize, (value) => update("watermarkSize", value), 1, 40)}
+      </div>
+      <p className="text-[10px] leading-4 text-slate-400">Drag the watermark on the preview to place it. Position values are percentages of the image.</p>
     </div>;
   }
   if (tool === "blur") {
@@ -900,7 +973,19 @@ function SettingsPanel({
         ]}
       />
       <Slider label={settings.effect === "blur" ? "Blur strength" : "Pixel size"} value={settings.strength} min={2} max={30} suffix={settings.effect === "blur" ? " px" : ""} onChange={(value) => update("strength", value)} />
-      <p className="text-[10px] leading-4 text-slate-400">This applies to the whole image. Face detection and region selection are not included yet.</p>
+      <div className="grid grid-cols-2 gap-2">
+        {numberField("Left · %", settings.effectX, (value) => {
+          update("effectX", value);
+          update("effectWidth", Math.min(settings.effectWidth, 100 - value));
+        }, 0, 99)}
+        {numberField("Top · %", settings.effectY, (value) => {
+          update("effectY", value);
+          update("effectHeight", Math.min(settings.effectHeight, 100 - value));
+        }, 0, 99)}
+        {numberField("Width · %", settings.effectWidth, (value) => update("effectWidth", value), 1, 100 - settings.effectX)}
+        {numberField("Height · %", settings.effectHeight, (value) => update("effectHeight", value), 1, 100 - settings.effectY)}
+      </div>
+      <p className="text-[10px] leading-4 text-slate-400">Drag inside the highlighted region to move it, or use the handles to resize it.</p>
     </div>;
   }
   if (tool === "edit") {
@@ -915,7 +1000,14 @@ function SettingsPanel({
     return <div className="space-y-3">
       <label className="block"><span className="mb-1.5 block text-[11px] font-medium text-slate-600">Top caption</span><input maxLength={80} value={settings.topText} onChange={(event) => update("topText", event.target.value)} className={fieldClass} /></label>
       <label className="block"><span className="mb-1.5 block text-[11px] font-medium text-slate-600">Bottom caption</span><input maxLength={80} value={settings.bottomText} onChange={(event) => update("bottomText", event.target.value)} className={fieldClass} /></label>
-      <p className="text-[10px] leading-4 text-slate-400">Classic white, outlined captions are rendered in the browser.</p>
+      {numberField("Text size · %", settings.memeFontSize, (value) => update("memeFontSize", value), 1, 40)}
+      <div className="grid grid-cols-2 gap-2">
+        {numberField("Top X · %", settings.memeTopX, (value) => update("memeTopX", value), 0, 100)}
+        {numberField("Top Y · %", settings.memeTopY, (value) => update("memeTopY", value), 0, 100)}
+        {numberField("Bottom X · %", settings.memeBottomX, (value) => update("memeBottomX", value), 0, 100)}
+        {numberField("Bottom Y · %", settings.memeBottomY, (value) => update("memeBottomY", value), 0, 100)}
+      </div>
+      <p className="text-[10px] leading-4 text-slate-400">Drag either caption on the preview to reposition it. Classic outlined text is rendered in the browser.</p>
     </div>;
   }
   return null;

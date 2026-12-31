@@ -30,7 +30,7 @@ export const tools: ToolDefinition[] = [
   { id: "remove-bg", name: "Remove background", short: "Make the subject stand out.", description: "Local AI background removal model is not bundled yet.", icon: "◌", available: false, category: "Advanced" },
   { id: "rotate", name: "Rotate & flip", short: "Turn it around.", description: "Rotate or mirror your image locally.", icon: "⟳", available: true, category: "Essentials" },
   { id: "watermark", name: "Add watermark", short: "Make it unmistakably yours.", description: "Place a text watermark on your image.", icon: "T", available: true, category: "Creative" },
-  { id: "blur", name: "Blur / pixelate", short: "Soften or conceal details.", description: "Apply blur or pixelation to the full image.", icon: "▦", available: true, category: "Creative" },
+  { id: "blur", name: "Blur / pixelate", short: "Soften or conceal details.", description: "Apply blur or pixelation to a selected image region.", icon: "▦", available: true, category: "Creative" },
   { id: "edit", name: "Photo editor", short: "A little more light, a little more life.", description: "Adjust brightness, contrast, and saturation.", icon: "☼", available: true, category: "Creative" },
   { id: "meme", name: "Meme maker", short: "A picture is worth a punchline.", description: "Add classic caption text to your image.", icon: "Aa", available: true, category: "Creative" },
   { id: "html-image", name: "HTML to image", short: "Capture a design as an image.", description: "HTML rendering support is not configured yet.", icon: "▣", available: false, category: "Advanced" },
@@ -52,13 +52,25 @@ export type Settings = {
   flipY: boolean;
   watermark: string;
   watermarkOpacity: number;
+  watermarkX: number;
+  watermarkY: number;
+  watermarkSize: number;
   effect: "blur" | "pixelate";
   strength: number;
+  effectX: number;
+  effectY: number;
+  effectWidth: number;
+  effectHeight: number;
   brightness: number;
   contrast: number;
   saturation: number;
   topText: string;
   bottomText: string;
+  memeTopX: number;
+  memeTopY: number;
+  memeBottomX: number;
+  memeBottomY: number;
+  memeFontSize: number;
 };
 
 export const defaultSettings: Settings = {
@@ -76,13 +88,25 @@ export const defaultSettings: Settings = {
   flipY: false,
   watermark: "PIXELCRAFT",
   watermarkOpacity: 55,
+  watermarkX: 92,
+  watermarkY: 88,
+  watermarkSize: 4.2,
   effect: "blur",
   strength: 8,
+  effectX: 0,
+  effectY: 0,
+  effectWidth: 100,
+  effectHeight: 100,
   brightness: 100,
   contrast: 100,
   saturation: 100,
   topText: "WHEN YOU FINALLY",
   bottomText: "SHIP THE FEATURE",
+  memeTopX: 50,
+  memeTopY: 12,
+  memeBottomX: 50,
+  memeBottomY: 94,
+  memeFontSize: 9,
 };
 
 export function formatBytes(bytes: number): string {
