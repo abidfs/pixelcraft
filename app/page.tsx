@@ -828,9 +828,11 @@ function SettingsPanel({
         onChange={(value) => update("format", value as Settings["format"])}
         options={[
           { value: "image/webp", label: "WebP · usually smallest" },
-          { value: "image/jpeg", label: "JPEG" }
+          { value: "image/jpeg", label: "JPEG" },
+          { value: "image/png", label: "PNG" }
         ]}
       />
+      <p className="text-[10px] leading-4 text-slate-400">PNG is lossless; the quality slider applies only to JPEG and WebP.</p>
       <p className="text-[10px] leading-4 text-slate-400">The browser encodes the output locally. Some file types may not be supported by every browser.</p>
     </div>;
   }
