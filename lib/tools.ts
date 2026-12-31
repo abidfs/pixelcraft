@@ -37,6 +37,14 @@ export const tools: ToolDefinition[] = [
   { id: "upscale", name: "AI upscaler", short: "Bring a little more detail.", description: "Local AI upscaling model is not bundled yet.", icon: "✳", available: false, category: "Advanced" }
 ];
 
+export function getToolDefinition(id: string): ToolDefinition | undefined {
+  return tools.find((tool) => tool.id === id);
+}
+
+export function getToolPath(id: ToolId): string {
+  return `/tools/${id}`;
+}
+
 export type Settings = {
   quality: number;
   format: "image/jpeg" | "image/png" | "image/webp";

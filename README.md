@@ -23,7 +23,24 @@ npm install
 npm run dev
 ```
 
-Use Node.js 20.9 or newer. `npm run build` creates the static site in `out/`. Serve that directory from any static host. The site uses system fonts and makes no runtime requests for image processing or model assets.
+Use the Node.js version pinned in `.nvmrc`. `npm run build` creates the static site in `out/`. Serve that directory from any static host. The site uses system fonts and makes no runtime requests for image processing or model assets.
+
+## Architecture and coding standards
+
+- Keep route entries in `app/` as server components. The root route uses compression; each enabled tool has its own static `/tools/<tool-id>` page and page-specific title/description metadata. Do not create routes for catalog entries that are unavailable.
+- Organize reusable UI by atomic design: `components/atoms` for single controls, `components/molecules` for composed controls, and `components/organisms` for complete workspace sections. Keep route composition in `app/`, not in shared controls.
+- Keep image queue and settings state in `features/image-tools/workspace-context.tsx` so navigation between tool routes does not discard the current batch. Keep image processing in `features/image-tools/`; `workers/image-worker.ts` is only the worker message adapter.
+- Use `ToolId`, `Settings`, and the tool catalog as the source of truth. Add a new tool to the catalog, provide its settings and local processor, then add its explicit route, SEO metadata, and deterministic browser coverage. Do not expose routes for unavailable tools.
+- Prefer typed props and small, single-purpose components. Share behavior through existing controls and processing helpers instead of duplicating handlers or image logic. Preserve local-only processing; do not add an upload or server fallback.
+- Before submitting changes, run the checks that cover the affected layer:
+
+  ```sh
+  npm test
+  npx tsc --noEmit
+  npm run lint
+  npm run test:e2e
+  npm run build
+  ```
 
 ## End-to-end tests
 

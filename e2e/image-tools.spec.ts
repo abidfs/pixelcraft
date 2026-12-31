@@ -20,7 +20,19 @@ async function uploadPng(page: Page) {
 }
 
 async function chooseTool(page: Page, name: string) {
-  await page.getByRole("button", { name: new RegExp(name) }).filter({ visible: true }).first().click();
+  const slugByToolName: Record<string, string> = {
+    "Resize image": "resize",
+    "Crop image": "crop",
+    "Rotate & flip": "rotate",
+    "Add watermark": "watermark",
+    "Blur / pixelate": "blur",
+    "Photo editor": "edit",
+    "Meme maker": "meme"
+  };
+  const slug = slugByToolName[name];
+  if (!slug) throw new Error(`No route slug is configured for ${name}.`);
+  await page.getByRole("link", { name: new RegExp(name) }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/tools/${slug}$`));
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 
@@ -88,9 +100,35 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
+test("available tools have their own static route and SEO metadata", async ({ page }) => {
+  const toolRoutes = [
+    ["compress", "Compress image"],
+    ["resize", "Resize image"],
+    ["crop", "Crop image"],
+    ["convert", "Convert format"],
+    ["rotate", "Rotate & flip"],
+    ["watermark", "Add watermark"],
+    ["blur", "Blur / pixelate"],
+    ["edit", "Photo editor"],
+    ["meme", "Meme maker"]
+  ] as const;
+
+  for (const [slug, title] of toolRoutes) {
+    await page.goto(`/tools/${slug}`);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page).toHaveTitle(`${title} | Pixelcraft`);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /your files stay on your device/i);
+  }
+
+  for (const unavailableTool of ["remove-bg", "html-image", "upscale"]) {
+    const response = await page.goto(`/tools/${unavailableTool}`);
+    expect(response?.status()).toBe(404);
+  }
+});
+
 test("PNG compression selects PNG and creates a valid PNG output", async ({ page }) => {
   await uploadPng(page);
-  await page.getByRole("combobox", { name: "Output format" }).click();
+  await page.getByRole("combobox", { name: "Output format" }).filter({ visible: true }).first().click();
   await page.getByRole("option", { name: "PNG" }).click();
 
   const output = await processImage(page);
@@ -178,7 +216,7 @@ test("blur and pixelation preview a draggable region and change exported pixels"
   const blurred = await processImage(page);
   expect(blurred.pixelHash).not.toBe(original.pixelHash);
 
-  await page.getByRole("combobox", { name: "Effect" }).click();
+  await page.getByRole("combobox", { name: "Effect" }).filter({ visible: true }).first().click();
   await page.getByRole("option", { name: "Pixelate" }).click();
   await expect(editor.locator('svg image[href^="data:image/png"]')).toHaveCount(1);
   const pixelated = await processImage(page);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { memeTextPixelSize, type Settings, type ToolId } from "../lib/tools";
+import { memeTextPixelSize, type Settings, type ToolId } from "../../lib/tools";
 
 type EditorTool = Extract<ToolId, "resize" | "crop" | "rotate" | "watermark" | "blur" | "edit" | "meme">;
 type DragOperation = "resize" | "crop-move" | "crop-resize" | "effect-move" | "effect-resize" | "watermark" | "meme-top" | "meme-bottom";
