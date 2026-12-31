@@ -1,0 +1,238 @@
+import { expect, test, type Page } from "@playwright/test";
+import { createPngFixture } from "./png-fixture";
+
+type ImageInfo = {
+  type: string;
+  bytes: number;
+  width: number;
+  height: number;
+  signature: number[];
+  pixelHash: number;
+};
+
+async function uploadPng(page: Page) {
+  await page.locator('input[type="file"][aria-label="Choose image files"]').setInputFiles({
+    name: "pixelcraft-e2e.png",
+    mimeType: "image/png",
+    buffer: createPngFixture()
+  });
+  await expect(page.getByText("pixelcraft-e2e.png", { exact: true }).first()).toBeVisible();
+}
+
+async function chooseTool(page: Page, name: string) {
+  await page.getByRole("button", { name: new RegExp(name) }).filter({ visible: true }).first().click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+}
+
+async function numberField(page: Page, name: string) {
+  return page.getByLabel(name, { exact: true }).filter({ visible: true }).first();
+}
+
+async function drag(page: Page, target: ReturnType<Page["locator"]>, dx: number, dy: number) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  expect(box, "drag target should have a visible bounding box").not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width / 2 + dx, box!.y + box!.height / 2 + dy, { steps: 4 });
+  await page.mouse.up();
+}
+
+async function imageInfo(page: Page, blobUrl: string): Promise<ImageInfo> {
+  return page.evaluate(async (url) => {
+    const blob = await fetch(url).then((response) => response.blob());
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas readback is unavailable in Chromium.");
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let pixelHash = 0x811c9dc5;
+    for (let index = 0; index < pixels.length; index += 1) {
+      pixelHash ^= pixels[index];
+      pixelHash = Math.imul(pixelHash, 0x01000193);
+    }
+    return {
+      type: blob.type,
+      bytes: blob.size,
+      width: bitmap.width,
+      height: bitmap.height,
+      signature: Array.from(bytes.slice(0, 8)),
+      pixelHash: pixelHash >>> 0
+    };
+  }, blobUrl);
+}
+
+async function sourceInfo(page: Page): Promise<ImageInfo> {
+  const source = page.locator('[aria-label="Live image editor"] img');
+  await expect.poll(() => source.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(320);
+  const url = await source.getAttribute("src");
+  if (!url) throw new Error("The original image preview has no object URL.");
+  return imageInfo(page, url);
+}
+
+async function processImage(page: Page): Promise<ImageInfo> {
+  await page.getByRole("button", { name: /^Process (?:image|again)$/ }).click();
+  await expect(page.getByText(/Processed 1 of 1/)).toBeVisible();
+  const save = page.getByRole("link", { name: "Save" });
+  await expect(save).toBeVisible();
+  const url = await save.getAttribute("href");
+  if (!url) throw new Error("The processed image has no download URL.");
+  return imageInfo(page, url);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+});
+
+test("PNG compression selects PNG and creates a valid PNG output", async ({ page }) => {
+  await uploadPng(page);
+  await page.getByRole("combobox", { name: "Output format" }).click();
+  await page.getByRole("option", { name: "PNG" }).click();
+
+  const output = await processImage(page);
+  await expect(page.getByRole("link", { name: "Save" })).toHaveAttribute("download", /\.png$/);
+  expect(output.type).toBe("image/png");
+  expect(output.signature).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+  expect(output.width).toBe(320);
+  expect(output.height).toBe(240);
+});
+
+test("resize and crop gestures update the preview and export dimensions; rotate and flip are reflected in output", async ({ page }) => {
+  await uploadPng(page);
+  const editor = page.getByRole("region", { name: "Live image editor" });
+
+  await chooseTool(page, "Resize image");
+  const resizeStatus = editor.locator('[aria-live="polite"]');
+  const resizeHandle = editor.locator('[data-editor-handle="se"]');
+  const beforeDrag = await resizeStatus.textContent();
+  await drag(page, resizeHandle, 24, 18);
+  await expect(resizeStatus).not.toHaveText(beforeDrag ?? "");
+  await (await numberField(page, "Width · px")).fill("1000");
+  await expect(resizeStatus).toHaveText("1000 × 750 px");
+  const resized = await processImage(page);
+  expect([resized.width, resized.height]).toEqual([1000, 750]);
+
+  await chooseTool(page, "Crop image");
+  const crop = editor.locator("[data-crop-move]");
+  const cropLeft = await crop.evaluate((element) => (element as HTMLElement).style.left);
+  await drag(page, crop, 28, 20);
+  await expect.poll(() => crop.evaluate((element) => (element as HTMLElement).style.left)).not.toBe(cropLeft);
+  const cropped = await processImage(page);
+  expect([cropped.width, cropped.height]).toEqual([256, 192]);
+
+  await chooseTool(page, "Rotate & flip");
+  await page.getByRole("button", { name: "Rotate left 90 degrees" }).click();
+  await page.getByRole("button", { name: "Rotate right 90 degrees" }).click();
+  await expect(editor.locator('[aria-live="polite"]')).toContainText("90°");
+  const flipHorizontal = page.getByRole("button", { name: "Flip horizontal" });
+  const flipVertical = page.getByRole("button", { name: "Flip vertical" });
+  await flipHorizontal.click();
+  await flipVertical.click();
+  await expect(flipHorizontal).toHaveAttribute("aria-pressed", "true");
+  await expect(flipVertical).toHaveAttribute("aria-pressed", "true");
+  const rotated = await processImage(page);
+  expect([rotated.width, rotated.height]).toEqual([240, 320]);
+  expect(rotated.pixelHash).not.toBe((await sourceInfo(page)).pixelHash);
+});
+
+test("watermark text and position update live, can be dragged, and appear in the exported image", async ({ page }) => {
+  await uploadPng(page);
+  await chooseTool(page, "Add watermark");
+  const original = await sourceInfo(page);
+
+  await page.getByLabel("Watermark text", { exact: true }).filter({ visible: true }).first().fill("LOCAL E2E");
+  await (await numberField(page, "Position X · %")).fill("40");
+  await (await numberField(page, "Position Y · %")).fill("45");
+  const watermark = page.locator('[aria-label="Live image editor"] [data-watermark]');
+  await expect(watermark).toHaveText("LOCAL E2E");
+  await expect(page.locator('[aria-label="Live image editor"] [aria-live="polite"]')).toHaveText("40%, 45%");
+  const previousX = await watermark.getAttribute("x");
+  await drag(page, watermark, 24, 16);
+  await expect.poll(() => watermark.getAttribute("x")).not.toBe(previousX);
+
+  const output = await processImage(page);
+  expect(output.type).toBe("image/png");
+  expect(output.pixelHash).not.toBe(original.pixelHash);
+});
+
+test("blur and pixelation preview a draggable region and change exported pixels", async ({ page }) => {
+  await uploadPng(page);
+  await chooseTool(page, "Blur / pixelate");
+  const original = await sourceInfo(page);
+  await (await numberField(page, "Left · %")).fill("20");
+  await (await numberField(page, "Top · %")).fill("15");
+  await (await numberField(page, "Width · %")).fill("50");
+  await (await numberField(page, "Height · %")).fill("50");
+
+  const editor = page.locator('[aria-label="Live image editor"]');
+  const region = editor.locator("[data-effect-move]");
+  const initialLeft = await region.evaluate((element) => (element as HTMLElement).style.left);
+  await drag(page, region, 20, 14);
+  await expect.poll(() => region.evaluate((element) => (element as HTMLElement).style.left)).not.toBe(initialLeft);
+  await expect(editor.locator('svg filter[id$="-blur"]')).toHaveCount(1);
+
+  const blurred = await processImage(page);
+  expect(blurred.pixelHash).not.toBe(original.pixelHash);
+
+  await page.getByRole("combobox", { name: "Effect" }).click();
+  await page.getByRole("option", { name: "Pixelate" }).click();
+  await expect(editor.locator('svg image[href^="data:image/png"]')).toHaveCount(1);
+  const pixelated = await processImage(page);
+  expect(pixelated.pixelHash).not.toBe(blurred.pixelHash);
+  expect(pixelated.type).toBe("image/png");
+});
+
+test("photo editor adjustments update the SVG preview and exported pixels", async ({ page }) => {
+  await uploadPng(page);
+  await chooseTool(page, "Photo editor");
+  const original = await sourceInfo(page);
+  const editor = page.locator('[aria-label="Live image editor"]');
+  const photoFilter = editor.locator('svg filter[id$="-photo"]');
+  await expect(photoFilter).toHaveCount(1);
+
+  const brightness = page.getByRole("slider", { name: "Brightness" }).filter({ visible: true }).first();
+  const contrast = page.getByRole("slider", { name: "Contrast" }).filter({ visible: true }).first();
+  const saturation = page.getByRole("slider", { name: "Saturation" }).filter({ visible: true }).first();
+  await brightness.press("End");
+  await contrast.press("End");
+  await saturation.press("End");
+  await expect(brightness).toHaveValue("150");
+  await expect(contrast).toHaveValue("150");
+  await expect(saturation).toHaveValue("200");
+  await expect(photoFilter.locator("feFuncR").first()).toHaveAttribute("slope", "1.5");
+  await expect(photoFilter.locator("feFuncR").nth(1)).toHaveAttribute("slope", "1.5");
+  await expect(photoFilter.locator("feColorMatrix")).toHaveAttribute("values", "2");
+
+  const output = await processImage(page);
+  expect(output.pixelHash).not.toBe(original.pixelHash);
+});
+
+test("meme caption size changes the live preview and produces matching changed exports", async ({ page }) => {
+  await uploadPng(page);
+  await chooseTool(page, "Meme maker");
+  const original = await sourceInfo(page);
+  const editor = page.locator('[aria-label="Live image editor"]');
+  const caption = editor.locator('[data-meme-text="top"]');
+  const originalX = await caption.getAttribute("x");
+  await drag(page, caption, 22, 12);
+  await expect.poll(() => caption.getAttribute("x")).not.toBe(originalX);
+
+  const size = await numberField(page, "Text size · %");
+  await size.fill("9");
+  await expect(caption).toHaveAttribute("font-size", "29");
+  const ninePercent = await processImage(page);
+  expect(ninePercent.type).toBe("image/png");
+  expect([ninePercent.width, ninePercent.height]).toEqual([320, 240]);
+
+  await size.fill("10");
+  await expect(caption).toHaveAttribute("font-size", "32");
+  const tenPercent = await processImage(page);
+  expect(tenPercent.width).toBe(320);
+  expect(tenPercent.height).toBe(240);
+  expect(tenPercent.pixelHash).not.toBe(ninePercent.pixelHash);
+  expect(ninePercent.pixelHash).not.toBe(original.pixelHash);
+});
