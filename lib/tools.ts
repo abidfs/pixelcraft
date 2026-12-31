@@ -1,0 +1,92 @@
+export type ToolId =
+  | "compress"
+  | "resize"
+  | "crop"
+  | "convert"
+  | "remove-bg"
+  | "rotate"
+  | "watermark"
+  | "blur"
+  | "edit"
+  | "meme"
+  | "html-image"
+  | "upscale";
+
+export type ToolDefinition = {
+  id: ToolId;
+  name: string;
+  short: string;
+  description: string;
+  icon: string;
+  available: boolean;
+  category: "Essentials" | "Creative" | "Advanced";
+};
+
+export const tools: ToolDefinition[] = [
+  { id: "compress", name: "Compress image", short: "Smaller files, same moment.", description: "Reduce file size with a browser-native encoder.", icon: "↘", available: true, category: "Essentials" },
+  { id: "resize", name: "Resize image", short: "Get the dimensions just right.", description: "Resize images by exact dimensions or scale.", icon: "↗", available: true, category: "Essentials" },
+  { id: "crop", name: "Crop image", short: "Keep what matters in frame.", description: "Crop by setting a rectangle in percentages.", icon: "⌗", available: true, category: "Essentials" },
+  { id: "convert", name: "Convert format", short: "PNG, JPEG, or WebP.", description: "Convert images to a widely supported format.", icon: "⇄", available: true, category: "Essentials" },
+  { id: "remove-bg", name: "Remove background", short: "Make the subject stand out.", description: "Local AI background removal model is not bundled yet.", icon: "◌", available: false, category: "Advanced" },
+  { id: "rotate", name: "Rotate & flip", short: "Turn it around.", description: "Rotate or mirror your image locally.", icon: "⟳", available: true, category: "Essentials" },
+  { id: "watermark", name: "Add watermark", short: "Make it unmistakably yours.", description: "Place a text watermark on your image.", icon: "T", available: true, category: "Creative" },
+  { id: "blur", name: "Blur / pixelate", short: "Soften or conceal details.", description: "Apply blur or pixelation to the full image.", icon: "▦", available: true, category: "Creative" },
+  { id: "edit", name: "Photo editor", short: "A little more light, a little more life.", description: "Adjust brightness, contrast, and saturation.", icon: "☼", available: true, category: "Creative" },
+  { id: "meme", name: "Meme maker", short: "A picture is worth a punchline.", description: "Add classic caption text to your image.", icon: "Aa", available: true, category: "Creative" },
+  { id: "html-image", name: "HTML to image", short: "Capture a design as an image.", description: "HTML rendering support is not configured yet.", icon: "▣", available: false, category: "Advanced" },
+  { id: "upscale", name: "AI upscaler", short: "Bring a little more detail.", description: "Local AI upscaling model is not bundled yet.", icon: "✳", available: false, category: "Advanced" }
+];
+
+export type Settings = {
+  quality: number;
+  format: "image/jpeg" | "image/png" | "image/webp";
+  width: number;
+  height: number;
+  keepAspect: boolean;
+  cropX: number;
+  cropY: number;
+  cropWidth: number;
+  cropHeight: number;
+  rotation: number;
+  flipX: boolean;
+  flipY: boolean;
+  watermark: string;
+  watermarkOpacity: number;
+  effect: "blur" | "pixelate";
+  strength: number;
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  topText: string;
+  bottomText: string;
+};
+
+export const defaultSettings: Settings = {
+  quality: 82,
+  format: "image/webp",
+  width: 1200,
+  height: 800,
+  keepAspect: true,
+  cropX: 10,
+  cropY: 10,
+  cropWidth: 80,
+  cropHeight: 80,
+  rotation: 90,
+  flipX: false,
+  flipY: false,
+  watermark: "PIXELCRAFT",
+  watermarkOpacity: 55,
+  effect: "blur",
+  strength: 8,
+  brightness: 100,
+  contrast: 100,
+  saturation: 100,
+  topText: "WHEN YOU FINALLY",
+  bottomText: "SHIP THE FEATURE",
+};
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
