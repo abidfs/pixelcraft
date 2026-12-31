@@ -171,6 +171,70 @@ test("available tools have their own static route and SEO metadata", async ({ pa
   }
 });
 
+test("FAQ page covers only active tools with five to ten focused entries", async ({ page }) => {
+  await page.goto("/faq");
+  await expect(page).toHaveTitle("FAQs & how-to guides | Pixelcraft");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /available image tools/i);
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+    "content",
+    "FAQs & how-to guides | Pixelcraft"
+  );
+
+  const expectedActiveTools = [
+    "compress",
+    "resize",
+    "crop",
+    "convert",
+    "rotate",
+    "watermark",
+    "blur",
+    "edit",
+    "meme",
+    "html-to-image"
+  ];
+  const sections = page.locator("section[data-tool-id]");
+  await expect(sections).toHaveCount(expectedActiveTools.length);
+
+  for (const toolId of expectedActiveTools) {
+    const section = page.locator(`section[data-tool-id="${toolId}"]`);
+    await expect(section).toHaveAttribute("id", `${toolId}-faq`);
+    const questionCount = await section.locator("details").count();
+    expect(questionCount, `${toolId} should have between 5 and 10 FAQ entries`).toBeGreaterThanOrEqual(5);
+    expect(questionCount, `${toolId} should have between 5 and 10 FAQ entries`).toBeLessThanOrEqual(10);
+    await expect(page.getByRole("navigation", { name: "FAQ feature sections" }).getByRole("link", { name: new RegExp(toolId.replaceAll("-", ".*"), "i") })).toHaveAttribute(
+      "href",
+      `/faq#${toolId}-faq`
+    );
+  }
+
+  await expect(page.locator('section[data-tool-id="remove-bg"]')).toHaveCount(0);
+  await expect(page.locator('section[data-tool-id="upscale"]')).toHaveCount(0);
+});
+
+test("every active feature page links to its own FAQ section", async ({ page }) => {
+  const toolRoutes = [
+    ["compress", "/"],
+    ["resize", "/tools/resize"],
+    ["crop", "/tools/crop"],
+    ["convert", "/tools/convert"],
+    ["rotate", "/tools/rotate"],
+    ["watermark", "/tools/watermark"],
+    ["blur", "/tools/blur"],
+    ["edit", "/tools/edit"],
+    ["meme", "/tools/meme"],
+    ["html-to-image", "/tools/html-to-image"]
+  ] as const;
+
+  for (const [toolId, route] of toolRoutes) {
+    await page.goto(route);
+    const faqLink = page.getByRole("link", { name: /FAQ and how-to guide/i });
+    await expect(faqLink).toHaveAttribute("href", `/faq#${toolId}-faq`);
+    await faqLink.click();
+    await expect(page).toHaveURL(new RegExp(`/faq#${toolId}-faq$`));
+    await expect(page.locator(`#${toolId}-faq-heading`)).toBeInViewport();
+  }
+});
+
 test("HTML editor updates a sandboxed live preview and exports JPG and sanitized SVG", async ({ page }) => {
   await page.goto("/tools/html-to-image");
   await expect(page.getByRole("heading", { name: "HTML to image" })).toBeVisible();

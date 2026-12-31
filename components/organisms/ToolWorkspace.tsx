@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ImageEditor } from "./ImageEditor";
 import { formatBytes, getToolPath, EditorSticker, FramePreset, Settings, StickerKind, ToolDefinition, ToolId, tools } from "../../lib/tools";
+import { getToolFaqPath } from "../../lib/tool-faqs";
 import { useImageWorkspace } from "../../features/image-tools/workspace-context";
 import { NumberField } from "../atoms/NumberField";
 import { Toggle } from "../atoms/Toggle";
@@ -318,6 +319,12 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
           <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600 sm:mt-4 sm:text-lg sm:leading-7">
             The image tools you need, running privately in your browser. Pick a tool, drop in your files, and make something good.
           </p>
+          <Link
+            href={getToolFaqPath(tool)}
+            className="mt-3 inline-flex text-sm font-semibold text-accent underline-offset-4 hover:underline"
+          >
+            Read the {selectedTool.name} FAQ and how-to guide
+          </Link>
         </div>
 
         <div className="mx-auto mt-6 grid max-w-[1240px] gap-5 sm:mt-10 lg:grid-cols-[244px_minmax(0,1fr)]">

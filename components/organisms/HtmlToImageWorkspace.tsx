@@ -217,6 +217,12 @@ export default function HtmlToImageWorkspace() {
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
             Design with HTML and CSS, preview a webpage, then export your design as a JPG or SVG.
           </p>
+          <Link
+            href="/faq#html-to-image-faq"
+            className="mt-3 inline-flex text-sm font-semibold text-accent underline-offset-4 hover:underline"
+          >
+            Read the HTML to image FAQ and how-to guide
+          </Link>
         </div>
 
         <div className="grid gap-5 lg:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.4fr)]">
