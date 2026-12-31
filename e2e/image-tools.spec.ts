@@ -283,6 +283,176 @@ test("webpage URL preview rejects private network targets without making a reque
   expect(blockedRequests).toEqual([]);
 });
 
+async function openCapturePreview(page: Page, captureMode: string) {
+  await page.addInitScript((mode) => {
+    type CaptureTestState = {
+      calls: Array<{
+        audio?: boolean | MediaTrackConstraints;
+        video?: boolean | MediaTrackConstraints;
+        preferCurrentTab?: boolean;
+      }>;
+      stoppedTracks: number;
+      mode: string;
+    };
+    const target = window as typeof window & { __captureTest?: CaptureTestState };
+    target.__captureTest = { calls: [], stoppedTracks: 0, mode };
+    if (mode === "unsupported") {
+      Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", { configurable: true, value: undefined });
+      return;
+    }
+    if (mode === "export-error") {
+      HTMLCanvasElement.prototype.toBlob = function (callback) {
+        callback(null);
+      };
+    }
+
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
+      configurable: true,
+      value: async (options: DisplayMediaStreamOptions & { preferCurrentTab?: boolean }) => {
+        target.__captureTest!.calls.push(options);
+        if (mode === "not-allowed") throw new DOMException("Permission denied", "NotAllowedError");
+        if (mode === "abort") throw new DOMException("Capture cancelled", "AbortError");
+        if (mode === "error") throw new Error("Synthetic capture failure");
+
+        const iframe = document.querySelector<HTMLIFrameElement>('iframe[title="Webpage live preview"]');
+        if (!iframe) throw new Error("The URL preview iframe was not mounted.");
+        const rect = iframe.getBoundingClientRect();
+        const scale = 2;
+        const source = document.createElement("canvas");
+        source.width = Math.round(window.innerWidth * scale);
+        source.height = Math.round(window.innerHeight * scale);
+        const context = source.getContext("2d");
+        if (!context) throw new Error("Test browser does not support canvas.");
+        context.fillStyle = "rgb(220, 20, 60)";
+        context.fillRect(0, 0, source.width, source.height);
+        context.fillStyle = "rgb(30, 190, 75)";
+        context.fillRect(
+          Math.floor(rect.left * scale),
+          Math.floor(rect.top * scale),
+          Math.ceil(rect.right * scale) - Math.floor(rect.left * scale),
+          Math.ceil(rect.bottom * scale) - Math.floor(rect.top * scale)
+        );
+
+        const stream = source.captureStream(30);
+        const track = stream.getVideoTracks()[0];
+        const originalSettings = track.getSettings.bind(track);
+        const originalStop = track.stop.bind(track);
+        track.getSettings = () => ({
+          ...originalSettings(),
+          displaySurface: mode === "wrong-surface" ? "monitor" : "browser"
+        });
+        track.stop = () => {
+          target.__captureTest!.stoppedTracks += 1;
+          originalStop();
+        };
+        return stream;
+      }
+    });
+  }, captureMode);
+  await page.route("https://capture.test/**", (route) => route.fulfill({
+    contentType: "text/html",
+    body: "<!doctype html><title>Preview target</title><p>Cross-origin preview</p>"
+  }));
+  await page.goto("/tools/html-to-image");
+  await page.getByRole("tab", { name: "Webpage URL" }).click();
+  await expect(page.getByRole("button", { name: "Capture & download JPG" })).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Webpage URL" }).fill("https://capture.test/example");
+  await page.getByRole("button", { name: "Preview URL" }).click();
+  await expect(page.getByTitle("Webpage live preview")).toHaveAttribute("src", "https://capture.test/example");
+  await expect(page.getByRole("button", { name: "Capture & download JPG" })).toBeVisible();
+}
+
+test.describe("URL browser-tab capture", () => {
+  test.describe.configure({ mode: "serial" });
+
+  test("starts only on click, crops the visible iframe, downloads JPG, and stops its stream", async ({ page }) => {
+    await openCapturePreview(page, "success");
+    const beforeClick = await page.evaluate(() => (window as typeof window & {
+      __captureTest: { calls: unknown[] };
+    }).__captureTest.calls.length);
+    expect(beforeClick).toBe(0);
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Capture & download JPG" }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe("pixelcraft-webpage-capture.jpg");
+    await expect(page.getByRole("status")).toHaveText("Webpage capture downloaded as a 1200 × 800 JPG.");
+
+    const capture = await page.evaluate(() => (window as typeof window & {
+      __captureTest: {
+        calls: Array<{
+          audio?: boolean | MediaTrackConstraints;
+          video?: boolean | MediaTrackConstraints;
+          preferCurrentTab?: boolean;
+        }>;
+        stoppedTracks: number;
+      };
+    }).__captureTest);
+    expect(capture.calls).toEqual([{ video: { displaySurface: "browser" }, audio: false, preferCurrentTab: true }]);
+    expect(capture.stoppedTracks).toBe(1);
+
+    const jpgPath = await download.path();
+    expect(jpgPath).not.toBeNull();
+    const base64 = (await readFile(jpgPath!)).toString("base64");
+    const image = await page.evaluate(async (data) => {
+      const binary = atob(data);
+      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Canvas readback is unavailable.");
+      context.drawImage(bitmap, 0, 0);
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        center: Array.from(context.getImageData(bitmap.width / 2, bitmap.height / 2, 1, 1).data)
+      };
+    }, base64);
+    expect([image.width, image.height]).toEqual([1200, 800]);
+    expect(image.center[1]).toBeGreaterThan(150);
+    expect(image.center[0]).toBeLessThan(100);
+    expect(image.center[2]).toBeLessThan(110);
+  });
+
+  for (const [mode, expected] of [
+    ["not-allowed", /cancelled or permission was not granted/i],
+    ["abort", /cancelled or permission was not granted/i],
+    ["error", /Synthetic capture failure/]
+  ] as const) {
+    test(`reports ${mode} capture errors without hiding them`, async ({ page }) => {
+      await openCapturePreview(page, mode);
+      await page.getByRole("button", { name: "Capture & download JPG" }).click();
+      await expect(page.getByRole("status")).toHaveText(expected);
+    });
+  }
+
+  test("rejects a non-browser surface and stops its tracks", async ({ page }) => {
+    await openCapturePreview(page, "wrong-surface");
+    await page.getByRole("button", { name: "Capture & download JPG" }).click();
+    await expect(page.getByRole("status")).toHaveText(/choose a browser tab/i);
+    await expect.poll(() => page.evaluate(() => (window as typeof window & {
+      __captureTest: { stoppedTracks: number };
+    }).__captureTest.stoppedTracks)).toBe(1);
+  });
+
+  test("stops the browser-tab stream when JPG encoding fails", async ({ page }) => {
+    await openCapturePreview(page, "export-error");
+    await page.getByRole("button", { name: "Capture & download JPG" }).click();
+    await expect(page.getByRole("status")).toHaveText("The browser could not create the captured JPG.");
+    await expect.poll(() => page.evaluate(() => (window as typeof window & {
+      __captureTest: { stoppedTracks: number };
+    }).__captureTest.stoppedTracks)).toBe(1);
+  });
+
+  test("shows a clear fallback when screen capture is unsupported", async ({ page }) => {
+    await openCapturePreview(page, "unsupported");
+    await page.getByRole("button", { name: "Capture & download JPG" }).click();
+    await expect(page.getByRole("status")).toHaveText(/screen capture is not supported in this browser/i);
+  });
+});
+
 test("mobile tool navigation preserves the selected image batch", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await uploadPng(page);

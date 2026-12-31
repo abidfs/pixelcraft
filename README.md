@@ -16,7 +16,7 @@ Pixelcraft is a static-exportable image-tools site. The initial implementation h
 - Preview a webpage URL directly in a sandboxed browser frame
 - Batch processing for image tools
 
-Background removal and AI upscaling require a local model that is not included and remain explicitly disabled. HTML previews disable scripts, forms, and external assets. Webpage URLs are loaded only after user submission, directly in the browser, and are never fetched by the server; common local hostnames and private/reserved IP literals are rejected. Cross-origin webpage contents cannot be exported by the browser, so JPG/SVG export is available for HTML editor content only.
+Background removal and AI upscaling require a local model that is not included and remain explicitly disabled. HTML previews disable scripts, forms, and external assets. Webpage URLs are loaded only after user submission, directly in the browser, and are never fetched by the server; common local hostnames and private/reserved IP literals are rejected. A user-initiated browser-tab screen capture can save the visible URL preview as a JPG; browser permission is required and capture data stays local. Cross-origin URL previews cannot be exported as SVG; JPG/SVG export remains available for HTML editor content.
 
 ## Development
 

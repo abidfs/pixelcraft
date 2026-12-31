@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { mapCaptureCrop } from "../../features/html-to-image/capture-crop";
 import { validateWebpageUrl } from "../../features/html-to-image/url-validation";
 
 type PreviewMode = "html" | "url";
@@ -138,6 +139,7 @@ export default function HtmlToImageWorkspace() {
   const [activeUrl, setActiveUrl] = useState("");
   const [message, setMessage] = useState("");
   const [isExporting, setIsExporting] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
   const htmlPreview = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
@@ -196,6 +198,113 @@ export default function HtmlToImageWorkspace() {
       setMessage(error instanceof Error ? error.message : "The JPG could not be exported in this browser.");
     } finally {
       setIsExporting(false);
+    }
+  }
+
+  async function captureUrlJpg() {
+    const getDisplayMedia = navigator.mediaDevices?.getDisplayMedia;
+    if (!getDisplayMedia) {
+      setMessage("Screen capture is not supported in this browser. You can still use the HTML editor to export a JPG.");
+      return;
+    }
+
+    setIsCapturing(true);
+    setMessage("In the browser prompt, choose the current Pixelcraft browser tab to capture the visible webpage.");
+    let stream: MediaStream | undefined;
+    let video: HTMLVideoElement | undefined;
+    let canvas: HTMLCanvasElement | undefined;
+    try {
+      stream = await getDisplayMedia.call(navigator.mediaDevices, {
+        video: { displaySurface: "browser" },
+        audio: false,
+        preferCurrentTab: true
+      });
+
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error("The browser did not provide a video track for screen capture.");
+      if (track.getSettings().displaySurface !== "browser") {
+        setMessage("Capture stopped: choose a browser tab, then select the current Pixelcraft tab in the browser prompt.");
+        return;
+      }
+
+      video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      await video.play();
+      await new Promise<void>((resolve, reject) => {
+        if (video!.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          resolve();
+          return;
+        }
+        const timeout = window.setTimeout(() => reject(new Error("Timed out waiting for the browser-tab capture to become ready.")), 10_000);
+        const onReady = () => {
+          window.clearTimeout(timeout);
+          resolve();
+        };
+        const onEnded = () => {
+          window.clearTimeout(timeout);
+          reject(new Error("The browser-tab capture ended before the image was ready."));
+        };
+        video!.addEventListener("loadeddata", onReady, { once: true });
+        track.addEventListener("ended", onEnded, { once: true });
+      });
+      const iframe = document.querySelector<HTMLIFrameElement>('iframe[title="Webpage live preview"]');
+      if (!iframe) throw new Error("The webpage preview is no longer visible. Load the webpage again and retry.");
+      const rect = iframe.getBoundingClientRect();
+      const crop = mapCaptureCrop(
+        { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: video.videoWidth, height: video.videoHeight }
+      );
+      if (!crop) throw new Error("The webpage preview is outside the visible browser tab. Scroll it into view and retry.");
+
+      canvas = document.createElement("canvas");
+      canvas.width = OUTPUT_WIDTH;
+      canvas.height = OUTPUT_HEIGHT;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("This browser cannot create a JPG from the captured browser tab.");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, OUTPUT_WIDTH, OUTPUT_HEIGHT);
+      context.drawImage(
+        video,
+        crop.x,
+        crop.y,
+        crop.width,
+        crop.height,
+        0,
+        0,
+        OUTPUT_WIDTH,
+        OUTPUT_HEIGHT
+      );
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas!.toBlob(
+          (result) => result
+            ? resolve(result)
+            : reject(new Error("The browser could not create the captured JPG.")),
+          "image/jpeg",
+          0.92
+        );
+      });
+      downloadBlob(blob, "pixelcraft-webpage-capture.jpg");
+      setMessage("Webpage capture downloaded as a 1200 × 800 JPG.");
+    } catch (error) {
+      if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError")) {
+        setMessage("Screen capture was cancelled or permission was not granted. Choose the current Pixelcraft browser tab and try again.");
+      } else {
+        setMessage(error instanceof Error ? error.message : "The browser-tab capture failed. Please try again.");
+      }
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (video) {
+        video.pause();
+        video.srcObject = null;
+      }
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      setIsCapturing(false);
     }
   }
 
@@ -285,7 +394,7 @@ export default function HtmlToImageWorkspace() {
                   </button>
                 </div>
                 <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-                  Common local hostnames and private/reserved IP literals are blocked. The webpage loads directly in your browser in a sandboxed frame; Pixelcraft does not fetch it. Some sites block embeds, and browser security prevents exporting cross-origin pages.
+                  Common local hostnames and private/reserved IP literals are blocked. The webpage loads directly in your browser in a sandboxed frame; Pixelcraft does not fetch it. To save it, choose Capture &amp; download JPG and select this Pixelcraft browser tab in the permission prompt. This captures only the visible preview as a raster image; cross-origin pages cannot be exported as SVG.
                 </p>
                 <div className="mt-5 flex min-h-40 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 text-center text-sm text-slate-500">
                   {activeUrl ? "The active webpage is shown in the live preview." : "Enter a public webpage URL and choose Preview URL."}
@@ -318,6 +427,16 @@ export default function HtmlToImageWorkspace() {
                     {isExporting ? "Exporting…" : "Download JPG"}
                   </button>
                 </div>
+              )}
+              {mode === "url" && activeUrl && (
+                <button
+                  type="button"
+                  onClick={captureUrlJpg}
+                  disabled={isCapturing}
+                  className="rounded-xl bg-accent px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {isCapturing ? "Capturing…" : "Capture & download JPG"}
+                </button>
               )}
             </div>
 
