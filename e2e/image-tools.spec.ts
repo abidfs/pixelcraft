@@ -126,6 +126,17 @@ test("available tools have their own static route and SEO metadata", async ({ pa
   }
 });
 
+test("mobile tool navigation preserves the selected image batch", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await uploadPng(page);
+  await page.getByRole("button", { name: /Compress image/ }).filter({ visible: true }).first().click();
+  await page.getByRole("option", { name: /Resize image/ }).click();
+
+  await expect(page).toHaveURL(/\/tools\/resize$/);
+  await expect(page.getByRole("heading", { name: "Resize image" })).toBeVisible();
+  await expect(page.getByText("pixelcraft-e2e.png", { exact: true }).first()).toBeVisible();
+});
+
 test("PNG compression selects PNG and creates a valid PNG output", async ({ page }) => {
   await uploadPng(page);
   await page.getByRole("combobox", { name: "Output format" }).filter({ visible: true }).first().click();
