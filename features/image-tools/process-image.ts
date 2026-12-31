@@ -1,4 +1,5 @@
 import { memeTextPixelSize, type Settings, type ToolId } from "../../lib/tools";
+import { blobToDataUrl, createSvgImage, encodeGif } from "./encode-formats";
 
 export type ImageWorkerRequest = {
   id: number;
@@ -16,6 +17,7 @@ function outputType(tool: ToolId, settings: Settings, sourceType: string): strin
   return sourceType === "image/png" || sourceType === "image/webp" ? sourceType : "image/jpeg";
 }
 function extension(type: string): string {
+  if (type === "image/svg+xml") return "svg";
   return type === "image/jpeg" ? "jpg" : type.split("/")[1] || "png";
 }
 
@@ -73,10 +75,18 @@ export async function processImageRequest(message: ImageWorkerRequest): Promise<
     const swapsDimensions = rotation === 90 || rotation === 270;
     const canvasWidth = swapsDimensions ? height : width;
     const canvasHeight = swapsDimensions ? width : height;
+    if (tool === "convert" && settings.format === "image/gif" && (canvasWidth > 65_535 || canvasHeight > 65_535)) {
+      throw new Error("GIF dimensions must be between 1 and 65,535 pixels.");
+    }
     const canvas = new OffscreenCanvas(canvasWidth, canvasHeight);
     const context = canvas.getContext("2d", { alpha: true });
     if (!context) throw new Error("This browser could not create an image processing canvas.");
 
+    const type = outputType(tool, settings, file.type);
+    if (type === "image/jpeg") {
+      context.fillStyle = settings.backgroundColor;
+      context.fillRect(0, 0, canvasWidth, canvasHeight);
+    }
     context.save();
     if (rotation) {
       context.translate(canvasWidth / 2, canvasHeight / 2);
@@ -154,11 +164,27 @@ export async function processImageRequest(message: ImageWorkerRequest): Promise<
       drawText(context, settings.bottomText, bottomX, bottomY, canvasWidth * 0.92, fontSize);
     }
 
-    const type = outputType(tool, settings, file.type);
     const quality = Math.max(0.1, Math.min(1, settings.quality / 100));
-    const blob = await canvas.convertToBlob({ type, quality });
+    let blob: Blob;
+    if (type === "image/gif") {
+      const imageData = context.getImageData(0, 0, canvasWidth, canvasHeight);
+      blob = encodeGif(imageData.data, canvasWidth, canvasHeight, settings.quality);
+    } else if (type === "image/svg+xml") {
+      const embeddedType = file.type === "image/jpeg" ? "image/jpeg" : "image/png";
+      const embeddedBlob = await canvas.convertToBlob({ type: embeddedType, quality });
+      if (embeddedBlob.type !== embeddedType) {
+        throw new Error(`This browser cannot encode the ${embeddedType === "image/jpeg" ? "JPEG" : "PNG"} image required for SVG export.`);
+      }
+      blob = createSvgImage(await blobToDataUrl(embeddedBlob), canvasWidth, canvasHeight);
+    } else {
+      blob = await canvas.convertToBlob({ type, quality });
+      if (blob.type !== type) {
+        throw new Error(`This browser cannot encode ${type.replace("image/", "").toUpperCase()}. Choose a format supported by your browser.`);
+      }
+    }
+    if (blob.size === 0 || blob.type !== type) throw new Error("The browser created an invalid output file. Try another format.");
     const baseName = file.name.replace(/\.[^.]+$/, "");
-    return { id, ok: true, blob, width: canvasWidth, height: canvasHeight, name: `${baseName}.${extension(blob.type || type)}` };
+    return { id, ok: true, blob, width: canvasWidth, height: canvasHeight, name: `${baseName}.${extension(blob.type)}` };
   } catch (error) {
     return { id, ok: false, error: error instanceof Error ? error.message : "The image could not be processed." };
   } finally {

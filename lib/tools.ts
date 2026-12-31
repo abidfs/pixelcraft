@@ -26,7 +26,7 @@ export const tools: ToolDefinition[] = [
   { id: "compress", name: "Compress image", short: "Smaller files, same moment.", description: "Reduce file size with a browser-native encoder.", icon: "↘", available: true, category: "Essentials" },
   { id: "resize", name: "Resize image", short: "Get the dimensions just right.", description: "Resize images by exact dimensions or scale.", icon: "↗", available: true, category: "Essentials" },
   { id: "crop", name: "Crop image", short: "Keep what matters in frame.", description: "Crop by setting a rectangle in percentages.", icon: "⌗", available: true, category: "Essentials" },
-  { id: "convert", name: "Convert format", short: "PNG, JPEG, or WebP.", description: "Convert images to a widely supported format.", icon: "⇄", available: true, category: "Essentials" },
+  { id: "convert", name: "Convert format", short: "JPEG to PNG, WebP, GIF, or SVG.", description: "Convert JPG and JPEG images to PNG, WebP, GIF, SVG, or JPEG in your browser.", icon: "⇄", available: true, category: "Essentials" },
   { id: "remove-bg", name: "Remove background", short: "Make the subject stand out.", description: "Local AI background removal model is not bundled yet.", icon: "◌", available: false, category: "Advanced" },
   { id: "rotate", name: "Rotate & flip", short: "Turn it around.", description: "Rotate or mirror your image locally.", icon: "⟳", available: true, category: "Essentials" },
   { id: "watermark", name: "Add watermark", short: "Make it unmistakably yours.", description: "Place a text watermark on your image.", icon: "T", available: true, category: "Creative" },
@@ -47,7 +47,8 @@ export function getToolPath(id: ToolId): string {
 
 export type Settings = {
   quality: number;
-  format: "image/jpeg" | "image/png" | "image/webp";
+  format: "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/svg+xml";
+  backgroundColor: string;
   width: number;
   height: number;
   keepAspect: boolean;
@@ -84,6 +85,7 @@ export type Settings = {
 export const defaultSettings: Settings = {
   quality: 82,
   format: "image/webp",
+  backgroundColor: "#ffffff",
   width: 1200,
   height: 800,
   keepAspect: true,

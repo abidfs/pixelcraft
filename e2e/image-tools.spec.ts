@@ -9,6 +9,8 @@ type ImageInfo = {
   height: number;
   signature: number[];
   pixelHash: number;
+  alphaPixels: number;
+  sample: number[];
 };
 
 async function uploadPng(page: Page) {
@@ -18,6 +20,25 @@ async function uploadPng(page: Page) {
     buffer: createPngFixture()
   });
   await expect(page.getByText("pixelcraft-e2e.png", { exact: true }).first()).toBeVisible();
+}
+
+async function uploadJpeg(page: Page) {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 240;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas is unavailable.");
+    context.fillStyle = "#ef6420";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  await page.locator('input[type="file"][aria-label="Choose image files"]').setInputFiles({
+    name: "pixelcraft-e2e.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from(base64, "base64")
+  });
+  await expect(page.getByText("pixelcraft-e2e.jpg", { exact: true }).first()).toBeVisible();
 }
 
 async function chooseTool(page: Page, name: string) {
@@ -64,17 +85,22 @@ async function imageInfo(page: Page, blobUrl: string): Promise<ImageInfo> {
     context.drawImage(bitmap, 0, 0);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     let pixelHash = 0x811c9dc5;
+    let alphaPixels = 0;
     for (let index = 0; index < pixels.length; index += 1) {
       pixelHash ^= pixels[index];
       pixelHash = Math.imul(pixelHash, 0x01000193);
+      if (index % 4 === 3 && pixels[index] < 255) alphaPixels += 1;
     }
+    const sampleOffset = (Math.min(canvas.height - 1, 32) * canvas.width + Math.min(canvas.width - 1, 56)) * 4;
     return {
       type: blob.type,
       bytes: blob.size,
       width: bitmap.width,
       height: bitmap.height,
       signature: Array.from(bytes.slice(0, 8)),
-      pixelHash: pixelHash >>> 0
+      pixelHash: pixelHash >>> 0,
+      alphaPixels,
+      sample: Array.from(pixels.slice(sampleOffset, sampleOffset + 3))
     };
   }, blobUrl);
 }
@@ -87,14 +113,28 @@ async function sourceInfo(page: Page): Promise<ImageInfo> {
   return imageInfo(page, url);
 }
 
-async function processImage(page: Page): Promise<ImageInfo> {
+async function processImage(page: Page, decodeRaster = true): Promise<ImageInfo> {
   await page.getByRole("button", { name: /^Process (?:image|again)$/ }).click();
   await expect(page.getByText(/Processed 1 of 1/)).toBeVisible();
   const save = page.getByRole("link", { name: "Save" });
   await expect(save).toBeVisible();
   const url = await save.getAttribute("href");
   if (!url) throw new Error("The processed image has no download URL.");
-  return imageInfo(page, url);
+  if (decodeRaster) return imageInfo(page, url);
+  return page.evaluate(async (blobUrl) => {
+    const blob = await fetch(blobUrl).then((response) => response.blob());
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return {
+      type: blob.type,
+      bytes: blob.size,
+      width: 0,
+      height: 0,
+      signature: Array.from(bytes.slice(0, 8)),
+      pixelHash: 0,
+      alphaPixels: 0,
+      sample: []
+    };
+  }, url);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -201,6 +241,118 @@ test("PNG compression selects PNG and creates a valid PNG output", async ({ page
   expect(output.signature).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
   expect(output.width).toBe(320);
   expect(output.height).toBe(240);
+});
+
+test("JPG conversion creates valid PNG, WebP, JPEG, GIF, and explicitly raster SVG files", async ({ page }) => {
+  await page.goto("/tools/convert");
+  await uploadJpeg(page);
+  await expect(page.getByRole("region", { name: "Format preview" })).toContainText("JPG / JPEG → WebP");
+  const formats = [
+    { label: "PNG · lossless, transparency", name: "PNG", mime: "image/png", extension: ".png" },
+    { label: "WebP · transparency", name: "WebP", mime: "image/webp", extension: ".webp" },
+    { label: "JPEG · choose background", name: "JPEG", mime: "image/jpeg", extension: ".jpg" },
+    { label: "GIF · palette, 1-bit transparency", name: "GIF", mime: "image/gif", extension: ".gif" },
+    { label: "SVG · embedded raster, not vector", name: "SVG", mime: "image/svg+xml", extension: ".svg" }
+  ];
+
+  for (const format of formats) {
+    await page.getByRole("combobox", { name: "Convert to" }).filter({ visible: true }).first().click();
+    await page.getByRole("option", { name: format.label }).click();
+    await expect(page.getByRole("region", { name: "Format preview" })).toContainText(`JPG / JPEG → ${format.name}`);
+    const qualityLabel = format.mime === "image/png"
+      ? undefined
+      : format.mime === "image/gif"
+        ? "GIF color detail"
+        : format.mime === "image/svg+xml"
+          ? "Embedded JPEG quality"
+          : "Quality";
+    if (qualityLabel) await expect(page.getByRole("slider", { name: qualityLabel }).filter({ visible: true }).first()).toBeVisible();
+    else await expect(page.getByRole("slider", { name: "Quality", exact: true })).toHaveCount(0);
+    if (format.mime === "image/gif") {
+      const gifQuality = page.getByRole("slider", { name: "GIF color detail" }).filter({ visible: true }).first();
+      await gifQuality.press("Home");
+      await expect(gifQuality).toHaveValue("10");
+    }
+    const outputLink = page.getByRole("link", { name: "Save" });
+    const output = await processImage(page, format.mime !== "image/svg+xml");
+    await expect(outputLink).toHaveAttribute("download", new RegExp(`${format.extension.replace(".", "\\.")}$`));
+    expect(output.type).toBe(format.mime);
+    await expect(page.getByRole("region", { name: "Format preview" })).toContainText(format.mime);
+    await expect(page.getByRole("region", { name: "Format preview" }).getByRole("img", { name: /conversion preview/ })).toBeVisible();
+
+    if (format.mime === "image/svg+xml") {
+      const href = await outputLink.getAttribute("href");
+      expect(href).toBeTruthy();
+      const svg = await page.evaluate(async (url) => fetch(url!).then((response) => response.text()), href);
+      expect(svg).toMatch(/^<svg .*width="320" height="240"/);
+      expect(svg).toContain('href="data:image/jpeg;base64,');
+      expect(svg).not.toContain("<path");
+    } else {
+      expect([output.width, output.height]).toEqual([320, 240]);
+      expect((await imageInfo(page, (await outputLink.getAttribute("href"))!)).width).toBe(320);
+      if (format.mime === "image/gif") expect(output.signature.slice(0, 6)).toEqual([71, 73, 70, 56, 57, 97]);
+      if (format.mime === "image/jpeg") expect(output.signature.slice(0, 2)).toEqual([255, 216]);
+      if (format.mime === "image/webp") expect(output.signature.slice(0, 4)).toEqual([82, 73, 70, 70]);
+      if (format.mime === "image/png") expect(output.signature).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    }
+  }
+
+  await page.getByRole("combobox", { name: "Convert to" }).filter({ visible: true }).first().click();
+  await page.getByRole("option", { name: "PNG · lossless, transparency" }).click();
+  await expect(page.getByRole("slider", { name: "Quality", exact: true })).toHaveCount(0);
+});
+
+test("GIF output preserves transparent pixels from transparent image inputs", async ({ page }) => {
+  await page.goto("/tools/convert");
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2;
+    canvas.height = 1;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas is unavailable.");
+    context.fillStyle = "#ff0000";
+    context.fillRect(0, 0, 1, 1);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.locator('input[type="file"][aria-label="Choose image files"]').setInputFiles({
+    name: "transparent.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(base64, "base64")
+  });
+  await page.getByRole("combobox", { name: "Convert to" }).filter({ visible: true }).first().click();
+  await page.getByRole("option", { name: "GIF · palette, 1-bit transparency" }).click();
+  const gif = await processImage(page);
+  expect(gif.type).toBe("image/gif");
+  expect(gif.alphaPixels).toBeGreaterThan(0);
+});
+
+test("JPEG conversion fills transparent source pixels with the selected background", async ({ page }) => {
+  await page.goto("/tools/convert");
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas is unavailable.");
+    context.fillStyle = "#ff0000";
+    context.fillRect(0, 0, 32, 64);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.locator('input[type="file"][aria-label="Choose image files"]').setInputFiles({
+    name: "transparent-background.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(base64, "base64")
+  });
+  await page.getByRole("combobox", { name: "Convert to" }).filter({ visible: true }).first().click();
+  await page.getByRole("option", { name: "JPEG · choose background" }).click();
+  await page.getByLabel("JPEG background color").filter({ visible: true }).first().fill("#00ff00");
+
+  const jpeg = await processImage(page);
+  expect(jpeg.type).toBe("image/jpeg");
+  expect(jpeg.alphaPixels).toBe(0);
+  expect(jpeg.sample[0]).toBeLessThan(50);
+  expect(jpeg.sample[1]).toBeGreaterThan(200);
+  expect(jpeg.sample[2]).toBeLessThan(50);
 });
 
 test("resize and crop gestures update the preview and export dimensions; rotate and flip are reflected in output", async ({ page }) => {

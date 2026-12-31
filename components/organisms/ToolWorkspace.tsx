@@ -15,6 +15,70 @@ function Icon({ children, className = "" }: { children: ReactNode; className?: s
   return <span aria-hidden="true" className={`inline-flex items-center justify-center ${className}`}>{children}</span>;
 }
 
+function ConversionPreview({
+  item,
+  targetFormat
+}: {
+  item: { file: File; previewUrl: string; output?: { blob: Blob; name: string; width: number; height: number; url: string }; status: string; error?: string };
+  targetFormat: Settings["format"];
+}) {
+  const [sourceDimensions, setSourceDimensions] = useState<{ width: number; height: number } | null>(null);
+  const output = item.status === "done" ? item.output : undefined;
+  const formatNames: Record<Settings["format"], string> = {
+    "image/jpeg": "JPEG",
+    "image/png": "PNG",
+    "image/webp": "WebP",
+    "image/gif": "GIF",
+    "image/svg+xml": "SVG"
+  };
+  return (
+    <section aria-label="Format preview" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-ink">Format preview</h3>
+          <p className="mt-0.5 text-[10px] text-slate-500">{item.file.type === "image/jpeg" ? "JPG / JPEG" : "Original image"} → {formatNames[targetFormat]}</p>
+        </div>
+        <span className="rounded-full bg-accent-light px-2.5 py-1 text-[10px] font-bold text-accent">{output ? "Converted" : item.status === "processing" ? "Converting…" : "Ready to convert"}</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="checker flex min-h-36 items-center justify-center overflow-hidden rounded-xl border border-slate-100 p-2">
+          {/* The object URL points to a local File selected by the user. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={item.previewUrl}
+            alt={`Original image ${item.file.name}`}
+            onLoad={(event) => setSourceDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+            className="max-h-48 max-w-full object-contain"
+          />
+        </div>
+        <div className="checker flex min-h-36 items-center justify-center overflow-hidden rounded-xl border border-slate-100 p-2">
+          {output ? (
+            <>
+              {/* The object URL points to a locally generated output Blob. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={output.url} alt={`${formatNames[targetFormat]} conversion preview`} className="max-h-48 max-w-full object-contain" />
+            </>
+          ) : (
+            <span className="px-4 text-center text-xs text-slate-500">{item.status === "processing" ? "Rendering output preview…" : `${formatNames[targetFormat]} preview appears here after conversion`}</span>
+          )}
+        </div>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-3 text-[10px] text-slate-500">
+        <div><span className="font-semibold text-ink">Original</span><br />{sourceDimensions ? `${sourceDimensions.width} × ${sourceDimensions.height} px` : formatBytes(item.file.size)} · {item.file.type || "unknown type"}</div>
+        <div>
+          <span className="font-semibold text-ink">Output details</span><br />
+          {output
+            ? `${output.width} × ${output.height} px · ${formatBytes(output.blob.size)} · ${output.blob.type}`
+            : "Dimensions and encoded file size shown after conversion"}
+        </div>
+      </div>
+      {output && targetFormat === "image/svg+xml" && <p className="mt-2 text-[10px] text-slate-500">SVG container with embedded raster image; it is not vector artwork.</p>}
+      {item.error && <p role="alert" className="mt-2 text-[10px] text-rose-600">{item.error}</p>}
+      <p aria-live="polite" className="sr-only">{item.status === "processing" ? `Converting ${item.file.name} to ${formatNames[targetFormat]}` : output ? `Converted to ${output.blob.type}; output size ${formatBytes(output.blob.size)}` : ""}</p>
+    </section>
+  );
+}
+
 function ToolPicker({
   activeTool,
   onSelect
@@ -365,6 +429,9 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
                     onImageDimensions={(dimensions) => setPreviewDimensions({ itemId: previewItem.id, ...dimensions })}
                   />
                 )}
+                {previewItem && tool === "convert" && (
+                  <ConversionPreview key={previewItem.id} item={previewItem} targetFormat={settings.format} />
+                )}
                 <div className="xl:hidden">
                   <ToolSettingsCard tool={tool} selectedTool={selectedTool} settings={settings} update={setSetting} imageAspect={previewAspect} />
                 </div>
@@ -616,19 +683,51 @@ function SettingsPanel({
     </div>;
   }
   if (tool === "convert") {
+    const qualityLabel = settings.format === "image/gif"
+      ? "GIF color detail"
+      : settings.format === "image/svg+xml"
+        ? "Embedded JPEG quality"
+        : settings.format === "image/png"
+          ? undefined
+          : "Quality";
     return <div className="space-y-4">
       <ThemedSelect
         label="Convert to"
         value={settings.format}
         onChange={(value) => update("format", value as Settings["format"])}
         options={[
-          { value: "image/webp", label: "WebP" },
-          { value: "image/jpeg", label: "JPEG" },
-          { value: "image/png", label: "PNG" }
+          { value: "image/png", label: "PNG · lossless, transparency" },
+          { value: "image/webp", label: "WebP · transparency" },
+          { value: "image/jpeg", label: "JPEG · choose background" },
+          { value: "image/gif", label: "GIF · palette, 1-bit transparency" },
+          { value: "image/svg+xml", label: "SVG · embedded raster, not vector" }
         ]}
       />
-      <Slider label="Quality (JPEG / WebP)" value={settings.quality} min={10} max={100} suffix="%" onChange={(value) => update("quality", value)} />
-      <p className="text-[10px] leading-4 text-slate-400">PNG is lossless; the quality slider applies only to JPEG and WebP.</p>
+      {qualityLabel && <Slider label={qualityLabel} value={settings.quality} min={10} max={100} suffix="%" onChange={(value) => update("quality", value)} />}
+      {settings.format === "image/jpeg" && (
+        <label className="flex items-center justify-between gap-3 text-[11px] font-medium text-slate-600">
+          <span>Background for transparency</span>
+          <input
+            aria-label="JPEG background color"
+            type="color"
+            value={settings.backgroundColor}
+            onChange={(event) => update("backgroundColor", event.target.value)}
+            className="h-8 w-12 cursor-pointer rounded border border-slate-200 bg-white p-1"
+          />
+        </label>
+      )}
+      <p className="text-[10px] leading-4 text-slate-400">
+        {settings.format === "image/png"
+          ? "PNG exports losslessly and keeps transparency."
+          : settings.format === "image/webp"
+            ? "WebP quality controls lossy compression; transparency is retained."
+            : settings.format === "image/jpeg"
+              ? "JPEG is opaque; transparent source pixels are filled with the selected background."
+              : settings.format === "image/gif"
+                ? "GIF is limited to 256 colors and binary transparency; quality changes its palette detail."
+                  : "SVG contains an embedded raster image, not vectorized artwork. JPEG input uses the selected quality; other sources embed as PNG to preserve transparency."}
+      </p>
+      <p className="text-[10px] leading-4 text-slate-400">Conversion runs on this device. Unsupported browser encoders are reported instead of silently changing the output format.</p>
     </div>;
   }
   if (tool === "rotate") {
@@ -648,6 +747,7 @@ function SettingsPanel({
       <div className="flex items-center justify-between border-t border-slate-100 pt-3"><span className="text-xs text-slate-600">Flip vertically</span><Toggle label="Flip vertically" checked={settings.flipY} onChange={(value) => update("flipY", value)} /></div>
     </div>;
   }
+
   if (tool === "watermark") {
     return <div className="space-y-4">
       <label className="block"><span className="mb-1.5 block text-[11px] font-medium text-slate-600">Watermark text</span><input maxLength={100} value={settings.watermark} onChange={(event) => update("watermark", event.target.value)} className={fieldClass} /></label>
