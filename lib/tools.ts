@@ -12,6 +12,53 @@ export type ToolId =
   | "html-to-image"
   | "upscale";
 
+export type FramePreset = "none" | "classic" | "polaroid" | "double" | "film" | "rounded";
+export type StickerKind = "heart" | "star" | "sparkle" | "smile" | "flower" | "text";
+
+export type EditorSticker = {
+  id: string;
+  kind: StickerKind;
+  x: number;
+  y: number;
+  size: number;
+  rotation: number;
+  text: string;
+  color: string;
+};
+
+export type FrameLayout = {
+  padding: number;
+  bottomPadding: number;
+  width: number;
+  height: number;
+  radius: number;
+};
+
+export function getFrameLayout(
+  width: number,
+  height: number,
+  preset: FramePreset,
+  thickness: number,
+  cornerRadius: number
+): FrameLayout {
+  const shortestSide = Math.max(1, Math.min(width, height));
+  const padding = preset === "none"
+    ? 0
+    : Math.max(2, Math.round(shortestSide * Math.max(1, Math.min(thickness, 12)) / 100));
+  const bottomPadding = preset === "polaroid" ? padding * 2 : padding;
+  const radiusPercent = preset === "rounded" && cornerRadius === 0
+    ? 10
+    : Math.max(0, Math.min(cornerRadius, 30));
+  const radius = Math.min(shortestSide / 2, shortestSide * radiusPercent / 100);
+  return {
+    padding,
+    bottomPadding,
+    width: width + padding * 2,
+    height: height + padding + bottomPadding,
+    radius
+  };
+}
+
 export type ToolDefinition = {
   id: ToolId;
   name: string;
@@ -31,7 +78,7 @@ export const tools: ToolDefinition[] = [
   { id: "rotate", name: "Rotate & flip", short: "Turn it around.", description: "Rotate or mirror your image locally.", icon: "⟳", available: true, category: "Essentials" },
   { id: "watermark", name: "Add watermark", short: "Make it unmistakably yours.", description: "Place a text watermark on your image.", icon: "T", available: true, category: "Creative" },
   { id: "blur", name: "Blur / pixelate", short: "Soften or conceal details.", description: "Apply blur or pixelation to a selected image region.", icon: "▦", available: true, category: "Creative" },
-  { id: "edit", name: "Photo editor", short: "A little more light, a little more life.", description: "Adjust brightness, contrast, and saturation.", icon: "☼", available: true, category: "Creative" },
+  { id: "edit", name: "Photo editor", short: "A little more light, a little more life.", description: "Adjust color, add frames, stickers, and text overlays.", icon: "☼", available: true, category: "Creative" },
   { id: "meme", name: "Meme maker", short: "A picture is worth a punchline.", description: "Add classic caption text to your image.", icon: "Aa", available: true, category: "Creative" },
   { id: "html-to-image", name: "HTML to image", short: "Capture a design as an image.", description: "Preview HTML or a webpage in a sandboxed browser frame and export HTML locally as JPG or SVG.", icon: "▣", available: true, category: "Advanced" },
   { id: "upscale", name: "AI upscaler", short: "Bring a little more detail.", description: "Local AI upscaling model is not bundled yet.", icon: "✳", available: false, category: "Advanced" }
@@ -73,6 +120,12 @@ export type Settings = {
   brightness: number;
   contrast: number;
   saturation: number;
+  frame: FramePreset;
+  frameThickness: number;
+  frameColor: string;
+  cornerRadius: number;
+  stickers: EditorSticker[];
+  selectedStickerId: string | null;
   topText: string;
   bottomText: string;
   memeTopX: number;
@@ -110,6 +163,12 @@ export const defaultSettings: Settings = {
   brightness: 100,
   contrast: 100,
   saturation: 100,
+  frame: "none",
+  frameThickness: 4,
+  frameColor: "#ffffff",
+  cornerRadius: 0,
+  stickers: [],
+  selectedStickerId: null,
   topText: "WHEN YOU FINALLY",
   bottomText: "SHIP THE FEATURE",
   memeTopX: 50,

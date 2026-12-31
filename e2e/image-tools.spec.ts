@@ -465,6 +465,52 @@ test("photo editor adjustments update the SVG preview and exported pixels", asyn
   expect(output.pixelHash).not.toBe(original.pixelHash);
 });
 
+test("photo editor frames, draggable sticker and text layers are included in the export", async ({ page }) => {
+  await uploadPng(page);
+  await chooseTool(page, "Photo editor");
+  const original = await sourceInfo(page);
+  const editor = page.locator('[aria-label="Live image editor"]');
+
+  await page.getByRole("combobox", { name: "Frame preset" }).filter({ visible: true }).first().click();
+  await page.getByRole("option", { name: "Polaroid" }).click();
+  await expect(editor.locator('[data-frame-preview="polaroid"]')).toHaveCount(1);
+  const frame = editor.locator('[data-frame-preview="polaroid"]');
+  const initialFrameWidth = await frame.getAttribute("width");
+  await page.getByRole("slider", { name: "Frame thickness" }).filter({ visible: true }).first().press("End");
+  await expect.poll(() => frame.getAttribute("width")).not.toBe(initialFrameWidth);
+  await page.getByRole("slider", { name: "Rounded corners" }).filter({ visible: true }).first().press("End");
+  await expect(editor.locator('svg clipPath rect[rx="72"]')).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Add heart sticker" }).filter({ visible: true }).first().click();
+  const heart = editor.locator('[data-sticker]').first();
+  await expect(heart).toBeVisible();
+  const initialTransform = await heart.getAttribute("transform");
+  await drag(page, heart, 22, 15);
+  await expect.poll(() => heart.getAttribute("transform")).not.toBe(initialTransform);
+
+  const size = page.getByRole("slider", { name: "Sticker size" }).filter({ visible: true }).first();
+  const beforeResize = await heart.getAttribute("transform");
+  await size.press("End");
+  await expect.poll(() => heart.getAttribute("transform")).not.toBe(beforeResize);
+  const rotation = page.getByRole("slider", { name: "Sticker rotation" }).filter({ visible: true }).first();
+  const beforeRotate = await heart.getAttribute("transform");
+  await rotation.press("ArrowRight");
+  await expect.poll(() => heart.getAttribute("transform")).not.toBe(beforeRotate);
+
+  await page.getByRole("button", { name: "Add heart sticker" }).filter({ visible: true }).first().click();
+  await expect(editor.locator('[data-sticker]')).toHaveCount(2);
+  await page.getByLabel("Overlay text", { exact: true }).filter({ visible: true }).first().fill("HELLO");
+  await page.getByRole("button", { name: "Add text layer" }).filter({ visible: true }).first().click();
+  await expect(editor.locator('[data-sticker]')).toHaveCount(3);
+  await expect(editor.locator('[data-sticker]').nth(2)).toContainText("HELLO");
+
+  const output = await processImage(page);
+  expect(output.type).toBe("image/png");
+  expect(output.width).toBeGreaterThan(original.width);
+  expect(output.height).toBeGreaterThan(original.height);
+  expect(output.pixelHash).not.toBe(original.pixelHash);
+});
+
 test("meme caption size changes the live preview and produces matching changed exports", async ({ page }) => {
   await uploadPng(page);
   await chooseTool(page, "Meme maker");

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { memeTextPixelSize, type Settings, type ToolId } from "../../lib/tools";
+import { getFrameLayout, memeTextPixelSize, type EditorSticker, type Settings, type ToolId } from "../../lib/tools";
 
 type EditorTool = Extract<ToolId, "resize" | "crop" | "rotate" | "watermark" | "blur" | "edit" | "meme">;
-type DragOperation = "resize" | "crop-move" | "crop-resize" | "effect-move" | "effect-resize" | "watermark" | "meme-top" | "meme-bottom";
+type DragOperation = "resize" | "crop-move" | "crop-resize" | "effect-move" | "effect-resize" | "watermark" | "meme-top" | "meme-bottom" | "sticker-move";
 type Point = { x: number; y: number };
 type CropValues = Pick<Settings, "cropX" | "cropY" | "cropWidth" | "cropHeight">;
 type EffectValues = Pick<Settings, "effectX" | "effectY" | "effectWidth" | "effectHeight">;
@@ -18,6 +18,7 @@ type DragState = {
   crop: CropValues;
   effect: EffectValues;
   positions: Pick<Settings, "watermarkX" | "watermarkY" | "memeTopX" | "memeTopY" | "memeBottomX" | "memeBottomY">;
+  sticker: EditorSticker | null;
 };
 
 const MAX_DIMENSION = 12000;
@@ -83,7 +84,10 @@ export function ImageEditor({
   const swapsDimensions = rotation === 90 || rotation === 270;
   const displayWidth = swapsDimensions ? imageHeight : imageWidth;
   const displayHeight = swapsDimensions ? imageWidth : imageHeight;
-  const previewAspect = displayWidth / displayHeight;
+  const frameLayout = tool === "edit"
+    ? getFrameLayout(displayWidth, displayHeight, settings.frame, settings.frameThickness, settings.cornerRadius)
+    : getFrameLayout(displayWidth, displayHeight, "none", 0, 0);
+  const previewAspect = frameLayout.width / frameLayout.height;
   const frameMaxWidth = Math.min(760, Math.max(1, previewAspect * 420));
   const frameWidth = resizePreviewScale === null ? `min(100%, ${frameMaxWidth}px)` : `${displayWidth * resizePreviewScale}px`;
   const cropRight = settings.cropX + settings.cropWidth;
@@ -120,6 +124,7 @@ export function ImageEditor({
     const movingEffect = target.closest("[data-effect-move]") !== null;
     const watermark = target.closest("[data-watermark]") !== null;
     const memeText = target.closest<HTMLElement>("[data-meme-text]")?.dataset.memeText;
+    const stickerId = target.closest<HTMLElement>("[data-sticker]")?.dataset.sticker;
     const operation = tool === "resize" && handle
       ? "resize"
       : tool === "crop" && handle
@@ -136,16 +141,24 @@ export function ImageEditor({
                   ? "meme-top"
                   : tool === "meme" && memeText === "bottom"
                     ? "meme-bottom"
-                    : null;
+                      : tool === "edit" && stickerId
+                        ? "sticker-move"
+                        : null;
     if (!operation) return;
 
     const rect = event.currentTarget.getBoundingClientRect();
+    const sticker = settings.stickers.find((item) => item.id === stickerId) ?? null;
+    if (sticker) onChange({ selectedStickerId: sticker.id });
     const currentHeight = settings.keepAspect ? resizeHeight : clamp(settings.height, 1, MAX_DIMENSION);
     dragRef.current = {
       operation,
       handle: handle ?? "",
       start: { x: event.clientX, y: event.clientY },
-      frame: { width: rect.width, height: rect.height, scale: rect.width / displayWidth },
+      frame: {
+        width: rect.width * displayWidth / frameLayout.width,
+        height: rect.height * displayHeight / frameLayout.height,
+        scale: rect.width / frameLayout.width
+      },
       resize: { width: resizeWidth, height: currentHeight, keepAspect: settings.keepAspect, aspect },
       crop: {
         cropX: settings.cropX,
@@ -166,7 +179,8 @@ export function ImageEditor({
         memeTopY: settings.memeTopY,
         memeBottomX: settings.memeBottomX,
         memeBottomY: settings.memeBottomY
-      }
+      },
+      sticker
     };
     if (operation === "resize") {
       setResizePreviewScale(rect.width / displayWidth);
@@ -231,6 +245,17 @@ export function ImageEditor({
       onChange({
         watermarkX: clamp(drag.positions.watermarkX + dx / drag.frame.width * 100, 0, 100),
         watermarkY: clamp(drag.positions.watermarkY + dy / drag.frame.height * 100, 0, 100)
+      });
+      return;
+    }
+
+    if (drag.operation === "sticker-move" && drag.sticker) {
+      const nextX = clamp(drag.sticker.x + dx / drag.frame.width * 100, 0, 100);
+      const nextY = clamp(drag.sticker.y + dy / drag.frame.height * 100, 0, 100);
+      onChange({
+        stickers: settings.stickers.map((sticker) => sticker.id === drag.sticker?.id
+          ? { ...sticker, x: nextX, y: nextY }
+          : sticker)
       });
       return;
     }
@@ -380,7 +405,7 @@ export function ImageEditor({
                   : tool === "blur"
                     ? `${settings.effect} · ${Math.round(settings.effectWidth)}% × ${Math.round(settings.effectHeight)}% region`
                     : tool === "edit"
-                      ? `Brightness ${settings.brightness}% · Contrast ${settings.contrast}%`
+                      ? `${settings.frame === "none" ? "No frame" : `${settings.frame} frame`} · ${settings.stickers.length} overlay${settings.stickers.length === 1 ? "" : "s"}`
                       : `${Math.round(settings.memeFontSize)}% text`}
         </div>
       </div>
@@ -398,13 +423,13 @@ export function ImageEditor({
         <div
           ref={frameRef}
           className="relative shrink-0 touch-none"
-          style={{ width: frameWidth, aspectRatio: `${displayWidth} / ${displayHeight}`, transform: `translate(${frameOffset.x}px, ${frameOffset.y}px)` }}
+          style={{ width: frameWidth, aspectRatio: `${frameLayout.width} / ${frameLayout.height}`, transform: `translate(${frameOffset.x}px, ${frameOffset.y}px)` }}
           onPointerDown={beginDrag}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         >
-          <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox={`0 0 ${displayWidth} ${displayHeight}`} preserveAspectRatio="none" aria-hidden="true">
+          <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox={`0 0 ${frameLayout.width} ${frameLayout.height}`} preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <clipPath id={`${svgId}-effect-region`}>
                 <rect x={imageWidth * settings.effectX / 100} y={imageHeight * settings.effectY / 100} width={imageWidth * settings.effectWidth / 100} height={imageHeight * settings.effectHeight / 100} />
@@ -425,7 +450,24 @@ export function ImageEditor({
                 </feComponentTransfer>
                 <feColorMatrix in="contrast" type="saturate" values={String(settings.saturation / 100)} />
               </filter>
+              {frameLayout.radius > 0 && (
+                <clipPath id={`${svgId}-rounded-image`}>
+                  <rect x="0" y="0" width={imageWidth} height={imageHeight} rx={frameLayout.radius} />
+                </clipPath>
+              )}
             </defs>
+            {tool === "edit" && settings.frame !== "none" && (
+              <rect
+                data-frame-preview={settings.frame}
+                x="0"
+                y="0"
+                width={frameLayout.width}
+                height={frameLayout.height}
+                rx={Math.min(frameLayout.radius + frameLayout.padding, Math.min(frameLayout.width, frameLayout.height) / 2)}
+                fill={settings.frameColor}
+              />
+            )}
+            <g transform={`translate(${frameLayout.padding} ${frameLayout.padding})`}>
             <image
               href={src}
               x="0"
@@ -434,6 +476,7 @@ export function ImageEditor({
               height={imageHeight}
               transform={rotationTransform}
               filter={tool === "edit" ? `url(#${svgId}-photo)` : undefined}
+              clipPath={frameLayout.radius > 0 ? `url(#${svgId}-rounded-image)` : undefined}
               preserveAspectRatio="none"
             />
             {tool === "blur" && settings.effect === "blur" && (
@@ -519,6 +562,74 @@ export function ImageEditor({
                 )}
               </>
             )}
+            {tool === "edit" && settings.stickers.map((sticker) => {
+              const stickerSize = Math.max(8, Math.min(sticker.size, 50)) * imageWidth / 100;
+              return (
+                <g
+                  key={sticker.id}
+                  data-sticker={sticker.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${sticker.kind === "text" ? sticker.text : sticker.kind} sticker`}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onChange({ selectedStickerId: sticker.id });
+                    }
+                  }}
+                  transform={`translate(${imageWidth * sticker.x / 100} ${imageHeight * sticker.y / 100}) rotate(${sticker.rotation}) scale(${stickerSize / 100})`}
+                  style={{ cursor: "move", touchAction: "none" }}
+                >
+                  {settings.selectedStickerId === sticker.id && (
+                    <rect x="-58" y="-58" width="116" height="116" rx="12" fill="none" stroke="#0d9488" strokeWidth="4" strokeDasharray="8 5" />
+                  )}
+                  {sticker.kind === "heart" && <path d="M0 42 C-12 30 -48 4 -42 -20 C-36 -48 -5 -48 0 -25 C5 -48 36 -48 42 -20 C48 4 12 30 0 42Z" fill={sticker.color} />}
+                  {sticker.kind === "star" && <polygon points="0,-48 12,-16 46,-15 20,6 29,40 0,22 -29,40 -20,6 -46,-15 -12,-16" fill={sticker.color} />}
+                  {sticker.kind === "sparkle" && <path d="M0 -50 Q8 -8 50 0 Q8 8 0 50 Q-8 8 -50 0 Q-8 -8 0 -50Z" fill={sticker.color} />}
+                  {sticker.kind === "smile" && (
+                    <g fill="none" stroke={sticker.color} strokeWidth="8" strokeLinecap="round">
+                      <circle r="43" />
+                      <path d="M-20 9 Q0 31 20 9" />
+                      <circle cx="-15" cy="-10" r="3" fill={sticker.color} />
+                      <circle cx="15" cy="-10" r="3" fill={sticker.color} />
+                    </g>
+                  )}
+                  {sticker.kind === "flower" && (
+                    <g fill={sticker.color}>
+                      {Array.from({ length: 6 }, (_, index) => <ellipse key={index} cx="0" cy="-26" rx="15" ry="22" transform={`rotate(${index * 60})`} />)}
+                      <circle r="13" fill="#facc15" />
+                    </g>
+                  )}
+                  {sticker.kind === "text" && (
+                    <text x="0" y="9" textAnchor="middle" fontFamily="Arial, sans-serif" fontSize="27" fontWeight="700" fill={sticker.color} stroke="#0f172a" strokeWidth="3" paintOrder="stroke">
+                      {sticker.text}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+            </g>
+            {tool === "edit" && settings.frame === "double" && (
+              <rect
+                x={frameLayout.padding * 0.35}
+                y={frameLayout.padding * 0.35}
+                width={displayWidth + frameLayout.padding * 1.3}
+                height={displayHeight + frameLayout.padding * 1.3}
+                fill="none"
+                stroke={settings.frameColor}
+                strokeWidth={Math.max(1, frameLayout.padding * 0.12)}
+              />
+            )}
+            {tool === "edit" && settings.frame === "film" && Array.from({ length: Math.max(2, Math.floor(displayWidth / 100)) }, (_, index) => {
+              const holeSize = Math.max(2, frameLayout.padding * 0.45);
+              const x = frameLayout.padding * 0.5 + index * holeSize * 1.8;
+              return (
+                <g key={index} fill="rgba(15, 23, 42, .65)">
+                  <rect x={x} y={(frameLayout.padding - holeSize * 0.35) / 2} width={holeSize} height={holeSize * 0.35} rx="1" />
+                  <rect x={x} y={frameLayout.padding + displayHeight + (frameLayout.bottomPadding - holeSize * 0.35) / 2} width={holeSize} height={holeSize * 0.35} rx="1" />
+                </g>
+              );
+            })}
           </svg>
 
           {(tool === "crop" || tool === "blur") && (
@@ -569,7 +680,7 @@ export function ImageEditor({
                 : tool === "blur"
                   ? "The selected blur or pixelation effect is previewed live inside the highlighted region."
                   : tool === "edit"
-                    ? "Brightness, contrast, and saturation are previewed live as you adjust them."
+                    ? "Adjust the photo, choose a frame, then add and arrange reusable stickers or text layers. Everything is included in the export."
                     : "Drag either caption to position it. Text and size remain editable in the controls."}
       </p>
     </section>

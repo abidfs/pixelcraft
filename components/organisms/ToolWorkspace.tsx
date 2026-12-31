@@ -4,7 +4,7 @@ import { ChangeEvent, DragEvent, useEffect, useRef, useState, type KeyboardEvent
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ImageEditor } from "./ImageEditor";
-import { formatBytes, getToolPath, Settings, ToolDefinition, ToolId, tools } from "../../lib/tools";
+import { formatBytes, getToolPath, EditorSticker, FramePreset, Settings, StickerKind, ToolDefinition, ToolId, tools } from "../../lib/tools";
 import { useImageWorkspace } from "../../features/image-tools/workspace-context";
 import { NumberField } from "../atoms/NumberField";
 import { Toggle } from "../atoms/Toggle";
@@ -631,10 +631,41 @@ function SettingsPanel({
   update: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
   imageAspect?: number;
 }) {
+  const [stickerText, setStickerText] = useState("Your text");
   const fieldClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-ink outline-none transition focus:border-accent";
   const numberField = (label: string, value: number, onChange: (value: number) => void, min = 1, max = 12000, disabled = false) => (
     <NumberField label={label} value={value} onChange={onChange} min={min} max={max} disabled={disabled} />
   );
+  const selectedSticker = settings.stickers.find((sticker) => sticker.id === settings.selectedStickerId);
+
+  function addSticker(kind: StickerKind, text = "") {
+    const colors: Record<StickerKind, string> = {
+      heart: "#fb7185",
+      star: "#facc15",
+      sparkle: "#38bdf8",
+      smile: "#f59e0b",
+      flower: "#a78bfa",
+      text: "#ffffff"
+    };
+    const offset = settings.stickers.length % 3;
+    const sticker: EditorSticker = {
+      id: `sticker-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind,
+      x: 50 + (offset - 1) * 18,
+      y: 50 + (offset - 1) * 15,
+      size: kind === "text" ? 20 : 18,
+      rotation: 0,
+      text,
+      color: colors[kind]
+    };
+    update("stickers", [...settings.stickers, sticker]);
+    update("selectedStickerId", sticker.id);
+  }
+
+  function updateSelectedSticker(patch: Partial<EditorSticker>) {
+    if (!selectedSticker) return;
+    update("stickers", settings.stickers.map((sticker) => sticker.id === selectedSticker.id ? { ...sticker, ...patch } : sticker));
+  }
 
   if (tool === "compress") {
     return <div className="space-y-5">
@@ -792,6 +823,74 @@ function SettingsPanel({
       <Slider label="Brightness" value={settings.brightness} min={50} max={150} suffix="%" onChange={(value) => update("brightness", value)} />
       <Slider label="Contrast" value={settings.contrast} min={50} max={150} suffix="%" onChange={(value) => update("contrast", value)} />
       <Slider label="Saturation" value={settings.saturation} min={0} max={200} suffix="%" onChange={(value) => update("saturation", value)} />
+      <div className="border-t border-slate-100 pt-4">
+        <div className="mb-3 text-[11px] font-semibold text-ink">Frames</div>
+        <ThemedSelect
+          label="Frame preset"
+          value={settings.frame}
+          onChange={(value) => update("frame", value as FramePreset)}
+          options={[
+            { value: "none", label: "No frame" },
+            { value: "classic", label: "Classic border" },
+            { value: "polaroid", label: "Polaroid" },
+            { value: "double", label: "Double line" },
+            { value: "film", label: "Film strip" },
+            { value: "rounded", label: "Rounded corners" }
+          ]}
+        />
+        {settings.frame !== "none" && (
+          <div className="mt-3 space-y-3">
+            <Slider label="Frame thickness" value={settings.frameThickness} min={1} max={12} suffix="%" onChange={(value) => update("frameThickness", value)} />
+            <label className="flex items-center justify-between gap-3 text-[11px] font-medium text-slate-600">
+              <span>Frame color</span>
+              <input type="color" aria-label="Frame color" value={settings.frameColor} onChange={(event) => update("frameColor", event.target.value)} className="h-8 w-12 cursor-pointer rounded border border-slate-200 bg-white p-1" />
+            </label>
+            <Slider label="Rounded corners" value={settings.cornerRadius} min={0} max={30} suffix="%" onChange={(value) => update("cornerRadius", value)} />
+          </div>
+        )}
+      </div>
+      <div className="border-t border-slate-100 pt-4">
+        <div className="mb-3 text-[11px] font-semibold text-ink">Stickers & text layers</div>
+        <div className="grid grid-cols-3 gap-2">
+          {([
+            ["heart", "Heart"],
+            ["star", "Star"],
+            ["sparkle", "Sparkle"],
+            ["smile", "Smile"],
+            ["flower", "Flower"]
+          ] as const).map(([kind, label]) => (
+            <button key={kind} type="button" aria-label={`Add ${label.toLowerCase()} sticker`} onClick={() => addSticker(kind)} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-semibold text-slate-600 hover:border-accent/50 hover:text-accent">
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="mt-3 block">
+          <span className="mb-1.5 block text-[10px] font-medium text-slate-600">Overlay text</span>
+          <input
+            aria-label="Overlay text"
+            maxLength={80}
+            value={selectedSticker?.kind === "text" ? selectedSticker.text : stickerText}
+            onChange={(event) => selectedSticker?.kind === "text" ? updateSelectedSticker({ text: event.target.value }) : setStickerText(event.target.value)}
+            className={fieldClass}
+          />
+        </label>
+        <button type="button" onClick={() => addSticker("text", stickerText)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-600 hover:border-accent/50 hover:text-accent">Add text layer</button>
+        {selectedSticker && (
+          <div className="mt-3 space-y-3 rounded-xl border border-accent/20 bg-accent-light/40 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-[10px] font-semibold text-ink">Selected: {selectedSticker.kind === "text" ? selectedSticker.text || "Text" : selectedSticker.kind}</span>
+              <button type="button" onClick={() => { update("stickers", settings.stickers.filter((sticker) => sticker.id !== selectedSticker.id)); update("selectedStickerId", null); }} className="shrink-0 text-[10px] font-semibold text-rose-600 hover:underline">Remove</button>
+            </div>
+            <Slider label="Sticker size" value={selectedSticker.size} min={8} max={50} suffix="%" onChange={(value) => updateSelectedSticker({ size: value })} />
+            <Slider label="Sticker rotation" value={selectedSticker.rotation} min={0} max={360} suffix="°" onChange={(value) => updateSelectedSticker({ rotation: value })} />
+            <label className="flex items-center justify-between gap-3 text-[10px] font-medium text-slate-600">
+              <span>Sticker color</span>
+              <input type="color" aria-label="Sticker color" value={selectedSticker.color} onChange={(event) => updateSelectedSticker({ color: event.target.value })} className="h-8 w-12 cursor-pointer rounded border border-slate-200 bg-white p-1" />
+            </label>
+          </div>
+        )}
+        <p className="mt-2 text-[10px] leading-4 text-slate-400">Add the same sticker more than once, then drag it on the preview. Select a layer to resize, rotate, recolor, or remove it.</p>
+      </div>
       <p className="text-[10px] leading-4 text-slate-400">Adjustments are applied by the browser canvas filter engine.</p>
     </div>;
   }

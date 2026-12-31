@@ -1,4 +1,4 @@
-import { memeTextPixelSize, type Settings, type ToolId } from "../../lib/tools";
+import { getFrameLayout, memeTextPixelSize, type EditorSticker, type Settings, type ToolId } from "../../lib/tools";
 import { blobToDataUrl, createSvgImage, encodeGif } from "./encode-formats";
 
 export type ImageWorkerRequest = {
@@ -40,6 +40,88 @@ function drawText(
   context.fillText(text.toUpperCase(), x, y, maxWidth);
 }
 
+function drawSticker(
+  context: OffscreenCanvasRenderingContext2D,
+  sticker: EditorSticker,
+  imageWidth: number,
+  imageHeight: number
+) {
+  const size = Math.max(8, Math.min(sticker.size, 50)) * imageWidth / 100;
+  context.save();
+  context.translate(imageWidth * Math.max(0, Math.min(sticker.x, 100)) / 100, imageHeight * Math.max(0, Math.min(sticker.y, 100)) / 100);
+  context.rotate(sticker.rotation * Math.PI / 180);
+  context.scale(size / 100, size / 100);
+  context.fillStyle = sticker.color;
+  context.strokeStyle = sticker.color;
+  context.lineWidth = 8;
+  context.lineCap = "round";
+  context.lineJoin = "round";
+
+  if (sticker.kind === "heart") {
+    context.beginPath();
+    context.moveTo(0, 42);
+    context.bezierCurveTo(-12, 30, -48, 4, -42, -20);
+    context.bezierCurveTo(-36, -48, -5, -48, 0, -25);
+    context.bezierCurveTo(5, -48, 36, -48, 42, -20);
+    context.bezierCurveTo(48, 4, 12, 30, 0, 42);
+    context.fill();
+  } else if (sticker.kind === "star") {
+    context.beginPath();
+    for (let point = 0; point < 10; point += 1) {
+      const angle = -Math.PI / 2 + point * Math.PI / 5;
+      const radius = point % 2 === 0 ? 48 : 22;
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle) * radius;
+      if (point === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    }
+    context.closePath();
+    context.fill();
+  } else if (sticker.kind === "sparkle") {
+    context.beginPath();
+    context.moveTo(0, -50);
+    context.quadraticCurveTo(8, -8, 50, 0);
+    context.quadraticCurveTo(8, 8, 0, 50);
+    context.quadraticCurveTo(-8, 8, -50, 0);
+    context.quadraticCurveTo(-8, -8, 0, -50);
+    context.fill();
+  } else if (sticker.kind === "smile") {
+    context.beginPath();
+    context.arc(0, 0, 43, 0, Math.PI * 2);
+    context.stroke();
+    context.beginPath();
+    context.arc(-15, -10, 3, 0, Math.PI * 2);
+    context.arc(15, -10, 3, 0, Math.PI * 2);
+    context.fill();
+    context.beginPath();
+    context.arc(0, -2, 22, 0.2, Math.PI - 0.2);
+    context.stroke();
+  } else if (sticker.kind === "flower") {
+    for (let petal = 0; petal < 6; petal += 1) {
+      const angle = petal * Math.PI / 3;
+      context.beginPath();
+      context.ellipse(Math.cos(angle) * 25, Math.sin(angle) * 25, 15, 22, angle, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.beginPath();
+    context.arc(0, 0, 13, 0, Math.PI * 2);
+    context.fillStyle = "#facc15";
+    context.fill();
+  } else {
+    const text = sticker.text.trim();
+    if (text) {
+      context.font = "700 27px Arial, sans-serif";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.lineWidth = 5;
+      context.strokeStyle = "rgba(15, 23, 42, .8)";
+      context.strokeText(text, 0, 0, 180);
+      context.fillText(text, 0, 0, 180);
+    }
+  }
+  context.restore();
+}
+
 export async function processImageRequest(message: ImageWorkerRequest): Promise<ImageWorkerResponse> {
   const { file, tool, settings, id } = message;
   let bitmap: ImageBitmap | undefined;
@@ -73,8 +155,13 @@ export async function processImageRequest(message: ImageWorkerRequest): Promise<
 
     const rotation = tool === "rotate" ? ((settings.rotation % 360) + 360) % 360 : 0;
     const swapsDimensions = rotation === 90 || rotation === 270;
-    const canvasWidth = swapsDimensions ? height : width;
-    const canvasHeight = swapsDimensions ? width : height;
+    const contentWidth = swapsDimensions ? height : width;
+    const contentHeight = swapsDimensions ? width : height;
+    const frame = tool === "edit"
+      ? getFrameLayout(contentWidth, contentHeight, settings.frame, settings.frameThickness, settings.cornerRadius)
+      : getFrameLayout(contentWidth, contentHeight, "none", 0, 0);
+    const canvasWidth = frame.width;
+    const canvasHeight = frame.height;
     if (tool === "convert" && settings.format === "image/gif" && (canvasWidth > 65_535 || canvasHeight > 65_535)) {
       throw new Error("GIF dimensions must be between 1 and 65,535 pixels.");
     }
@@ -87,19 +174,35 @@ export async function processImageRequest(message: ImageWorkerRequest): Promise<
       context.fillStyle = settings.backgroundColor;
       context.fillRect(0, 0, canvasWidth, canvasHeight);
     }
+    if (tool === "edit" && settings.frame !== "none") {
+      context.save();
+      if (frame.radius > 0) {
+        context.beginPath();
+        context.roundRect(0, 0, canvasWidth, canvasHeight, frame.radius + frame.padding);
+        context.clip();
+      }
+      context.fillStyle = settings.frameColor;
+      context.fillRect(0, 0, canvasWidth, canvasHeight);
+      context.restore();
+    }
     context.save();
+    if (tool === "edit" && frame.radius > 0) {
+      context.beginPath();
+      context.roundRect(frame.padding, frame.padding, contentWidth, contentHeight, frame.radius);
+      context.clip();
+    }
     if (rotation) {
       context.translate(canvasWidth / 2, canvasHeight / 2);
       context.rotate(rotation * Math.PI / 180);
       context.scale(settings.flipX ? -1 : 1, settings.flipY ? -1 : 1);
-      context.drawImage(bitmap, sx, sy, sw, sh, -width / 2, -height / 2, width, height);
+      context.drawImage(bitmap, sx, sy, sw, sh, -contentWidth / 2, -contentHeight / 2, contentWidth, contentHeight);
     } else {
-      context.translate(settings.flipX ? canvasWidth : 0, settings.flipY ? canvasHeight : 0);
+      context.translate(settings.flipX ? contentWidth : 0, settings.flipY ? contentHeight : 0);
       context.scale(settings.flipX ? -1 : 1, settings.flipY ? -1 : 1);
       if (tool === "edit") {
         context.filter = `brightness(${settings.brightness}%) contrast(${settings.contrast}%) saturate(${settings.saturation}%)`;
       }
-      context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvasWidth, canvasHeight);
+      context.drawImage(bitmap, sx, sy, sw, sh, frame.padding, frame.padding, contentWidth, contentHeight);
     }
     context.restore();
 
@@ -162,6 +265,24 @@ export async function processImageRequest(message: ImageWorkerRequest): Promise<
       const bottomY = canvasHeight * Math.max(0, Math.min(settings.memeBottomY, 100)) / 100;
       drawText(context, settings.topText, topX, topY, canvasWidth * 0.92, fontSize);
       drawText(context, settings.bottomText, bottomX, bottomY, canvasWidth * 0.92, fontSize);
+    }
+
+    if (tool === "edit") {
+      settings.stickers.forEach((sticker) => drawSticker(context, sticker, contentWidth, contentHeight));
+      if (settings.frame === "double") {
+        context.strokeStyle = settings.frameColor;
+        context.lineWidth = Math.max(1, frame.padding * 0.12);
+        context.strokeRect(frame.padding * 0.35, frame.padding * 0.35, contentWidth + frame.padding * 1.3, contentHeight + frame.padding * 1.3);
+      } else if (settings.frame === "film") {
+        context.fillStyle = "rgba(15, 23, 42, .65)";
+        const holeWidth = Math.max(2, frame.padding * 0.45);
+        const holeHeight = Math.max(2, frame.padding * 0.35);
+        const spacing = holeWidth * 1.8;
+        for (let x = frame.padding * 0.5; x < canvasWidth - holeWidth; x += spacing) {
+          context.fillRect(x, frame.padding * 0.3, holeWidth, holeHeight);
+          context.fillRect(x, canvasHeight - frame.bottomPadding * 0.6, holeWidth, holeHeight);
+        }
+      }
     }
 
     const quality = Math.max(0.1, Math.min(1, settings.quality / 100));
