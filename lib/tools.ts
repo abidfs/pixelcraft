@@ -9,7 +9,7 @@ export type ToolId =
   | "blur"
   | "edit"
   | "meme"
-  | "html-image"
+  | "html-to-image"
   | "upscale";
 
 export type ToolDefinition = {
@@ -33,7 +33,7 @@ export const tools: ToolDefinition[] = [
   { id: "blur", name: "Blur / pixelate", short: "Soften or conceal details.", description: "Apply blur or pixelation to a selected image region.", icon: "▦", available: true, category: "Creative" },
   { id: "edit", name: "Photo editor", short: "A little more light, a little more life.", description: "Adjust brightness, contrast, and saturation.", icon: "☼", available: true, category: "Creative" },
   { id: "meme", name: "Meme maker", short: "A picture is worth a punchline.", description: "Add classic caption text to your image.", icon: "Aa", available: true, category: "Creative" },
-  { id: "html-image", name: "HTML to image", short: "Capture a design as an image.", description: "HTML rendering support is not configured yet.", icon: "▣", available: false, category: "Advanced" },
+  { id: "html-to-image", name: "HTML to image", short: "Capture a design as an image.", description: "Preview HTML or a webpage in a sandboxed browser frame and export HTML locally as JPG or SVG.", icon: "▣", available: true, category: "Advanced" },
   { id: "upscale", name: "AI upscaler", short: "Bring a little more detail.", description: "Local AI upscaling model is not bundled yet.", icon: "✳", available: false, category: "Advanced" }
 ];
 

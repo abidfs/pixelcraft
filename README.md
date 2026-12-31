@@ -12,9 +12,11 @@ Pixelcraft is a static-exportable image-tools site. The initial implementation h
 - Apply blur or pixelation to a selectable region (full image by default)
 - Adjust brightness, contrast, and saturation
 - Add top and bottom meme captions
-- Batch processing for all supported tools
+- Edit HTML/CSS with a sandboxed live preview and export a JPG or SVG
+- Preview a webpage URL directly in a sandboxed browser frame
+- Batch processing for image tools
 
-Background removal and AI upscaling require a local model that is not included. HTML-to-image rendering is also not wired up. These tools are explicitly disabled; they do not fall back to a server.
+Background removal and AI upscaling require a local model that is not included and remain explicitly disabled. HTML previews disable scripts, forms, and external assets. Webpage URLs are loaded only after user submission, directly in the browser, and are never fetched by the server; common local hostnames and private/reserved IP literals are rejected. Cross-origin webpage contents cannot be exported by the browser, so JPG/SVG export is available for HTML editor content only.
 
 ## Development
 
@@ -30,7 +32,7 @@ Use the Node.js version pinned in `.nvmrc`. `npm run build` creates the static s
 - Keep route entries in `app/` as server components. The root route uses compression; each enabled tool has its own static `/tools/<tool-id>` page and page-specific title/description metadata. Do not create routes for catalog entries that are unavailable.
 - Organize reusable UI by atomic design: `components/atoms` for single controls, `components/molecules` for composed controls, and `components/organisms` for complete workspace sections. Keep route composition in `app/`, not in shared controls.
 - Keep image queue and settings state in `features/image-tools/workspace-context.tsx` so navigation between tool routes does not discard the current batch. Keep image processing in `features/image-tools/`; `workers/image-worker.ts` is only the worker message adapter.
-- Use `ToolId`, `Settings`, and the tool catalog as the source of truth. Add a new tool to the catalog, provide its settings and local processor, then add its explicit route, SEO metadata, and deterministic browser coverage. Do not expose routes for unavailable tools.
+- Use `ToolId`, `Settings`, and the tool catalog as the source of truth. Add a new tool to the catalog, provide its settings and local processor, then add its explicit route, SEO metadata, and deterministic browser coverage. Do not expose routes for unavailable tools. The HTML-to-image workspace is a dedicated browser-only route and does not use the image batch processor.
 - Prefer typed props and small, single-purpose components. Share behavior through existing controls and processing helpers instead of duplicating handlers or image logic. Preserve local-only processing; do not add an upload or server fallback.
 - Before submitting changes, run the checks that cover the affected layer:
 

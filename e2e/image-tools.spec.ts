@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { createPngFixture } from "./png-fixture";
 
 type ImageInfo = {
@@ -110,20 +111,72 @@ test("available tools have their own static route and SEO metadata", async ({ pa
     ["watermark", "Add watermark"],
     ["blur", "Blur / pixelate"],
     ["edit", "Photo editor"],
-    ["meme", "Meme maker"]
+    ["meme", "Meme maker"],
+    ["html-to-image", "HTML to image"]
   ] as const;
 
   for (const [slug, title] of toolRoutes) {
     await page.goto(`/tools/${slug}`);
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await expect(page).toHaveTitle(`${title} | Pixelcraft`);
-    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /your files stay on your device/i);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      "content",
+      slug === "html-to-image" ? /never fetched by our server/i : /your files stay on your device/i
+    );
   }
 
   for (const unavailableTool of ["remove-bg", "html-image", "upscale"]) {
     const response = await page.goto(`/tools/${unavailableTool}`);
     expect(response?.status()).toBe(404);
   }
+});
+
+test("HTML editor updates a sandboxed live preview and exports JPG and sanitized SVG", async ({ page }) => {
+  await page.goto("/tools/html-to-image");
+  await expect(page.getByRole("heading", { name: "HTML to image" })).toBeVisible();
+  await expect(page).toHaveTitle("HTML to image | Pixelcraft");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /never fetched by our server/i);
+
+  const preview = page.frameLocator('iframe[title="HTML design live preview"]');
+  await expect(preview.locator("article")).toBeVisible();
+  await page.getByRole("textbox", { name: "HTML and CSS" }).fill(
+    '<style>h1 { color: rgb(20, 80, 120); }</style><h1>Fresh preview</h1><script>document.body.dataset.ran = "yes";</script>'
+  );
+  await expect(preview.getByRole("heading", { name: "Fresh preview" })).toBeVisible();
+  await expect(preview.locator("body")).not.toHaveAttribute("data-ran", "yes");
+
+  const jpgDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download JPG" }).click();
+  const jpg = await jpgDownload;
+  expect(jpg.suggestedFilename()).toBe("pixelcraft-design.jpg");
+  const jpgPath = await jpg.path();
+  expect(jpgPath).not.toBeNull();
+  expect(Array.from((await readFile(jpgPath!)).subarray(0, 3))).toEqual([0xff, 0xd8, 0xff]);
+
+  const svgDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download SVG" }).click();
+  const svgFile = await svgDownload;
+  expect(svgFile.suggestedFilename()).toBe("pixelcraft-design.svg");
+  const svgPath = await svgFile.path();
+  expect(svgPath).not.toBeNull();
+  const svg = await readFile(svgPath!, "utf8");
+  expect(svg).toContain("<svg");
+  expect(svg).toContain("Fresh preview");
+  expect(svg).not.toContain("<script");
+});
+
+test("webpage URL preview rejects private network targets without making a request", async ({ page }) => {
+  await page.goto("/tools/html-to-image");
+  const blockedRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith("http://127.0.0.1:3000/")) blockedRequests.push(request.url());
+  });
+  await page.getByRole("tab", { name: "Webpage URL" }).click();
+  await page.getByRole("textbox", { name: "Webpage URL" }).fill("http://127.0.0.1:3000/");
+  await page.getByRole("button", { name: "Preview URL" }).click();
+  await expect(page.getByRole("status")).toHaveText("Private and reserved network addresses cannot be previewed.");
+  await expect(page.getByTitle("Webpage live preview")).toHaveCount(0);
+  expect(blockedRequests).toEqual([]);
 });
 
 test("mobile tool navigation preserves the selected image batch", async ({ page }) => {
