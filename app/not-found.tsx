@@ -1,5 +1,6 @@
 import Link from "next/link";
 import SiteHeader from "../components/organisms/SiteHeader";
+import SiteFooter from "../components/organisms/SiteFooter";
 
 export default function NotFoundPage() {
   return (
@@ -18,6 +19,7 @@ export default function NotFoundPage() {
           Browse image tools
         </Link>
       </div>
+      <SiteFooter />
     </main>
   );
 }

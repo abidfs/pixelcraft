@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import ThemeToggle from "../molecules/ThemeToggle";
 
 export default function SiteHeader({
   faqHref = "/faq",
@@ -23,6 +24,7 @@ export default function SiteHeader({
           </nav>
         )}
         <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+          <ThemeToggle />
           {actions}
           <Link
             href={faqHref}

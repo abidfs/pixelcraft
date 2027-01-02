@@ -53,8 +53,8 @@ async function chooseTool(page: Page, name: string) {
   };
   const slug = slugByToolName[name];
   if (!slug) throw new Error(`No route slug is configured for ${name}.`);
-  await page.getByRole("link", { name: new RegExp(name) }).filter({ visible: true }).first().click();
-  await expect(page).toHaveURL(new RegExp(`/tools/${slug}$`));
+  await page.getByRole("link", { name: /Home/ }).filter({ visible: true }).first().click();
+  await page.getByRole("link", { name: new RegExp(name) }).click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 
@@ -113,6 +113,12 @@ async function sourceInfo(page: Page): Promise<ImageInfo> {
   return imageInfo(page, url);
 }
 
+async function navigateTo(page: Page, url: string) {
+  const response = await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle");
+  return response;
+}
+
 async function processImage(page: Page, decodeRaster = true): Promise<ImageInfo> {
   await page.getByRole("button", { name: /^Process (?:image|again)$/ }).click();
   await expect(page.getByText(/Processed 1 of 1/)).toBeVisible();
@@ -138,7 +144,48 @@ async function processImage(page: Page, decodeRaster = true): Promise<ImageInfo>
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await navigateTo(page, "/tools/compress");
+});
+
+test("home page lists all tools and links only to available routes", async ({ page }) => {
+  await navigateTo(page, "/");
+  await expect(page.getByRole("heading", { name: "Find the right tool" })).toBeVisible();
+
+  const availableTools = [
+    "compress",
+    "resize",
+    "crop",
+    "convert",
+    "rotate",
+    "watermark",
+    "blur",
+    "edit",
+    "meme",
+    "html-to-image"
+  ];
+  for (const toolId of availableTools) {
+    await expect(page.locator(`a[href="/tools/${toolId}"]`)).toBeVisible();
+  }
+
+  for (const [toolId, name] of [
+    ["remove-bg", "Remove background"],
+    ["upscale", "AI upscaler"]
+  ]) {
+    await expect(page.getByRole("article", { name: `${name}, coming soon` })).toBeVisible();
+    await expect(page.locator(`a[href="/tools/${toolId}"]`)).toHaveCount(0);
+  }
+
+  await expect(page.getByRole("navigation", { name: "Footer navigation" }).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+  await expect(page.getByRole("navigation", { name: "Footer navigation" }).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+  await expect(page.getByRole("navigation", { name: "Footer navigation" }).getByRole("link", { name: "Credits" })).toHaveAttribute("href", "/credits");
+
+  const cropCard = page.locator('a[href="/tools/crop"]');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(cropCard).toBeVisible();
+  await cropCard.focus();
+  await expect(cropCard).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/tools\/crop$/);
 });
 
 test("available tools have their own static route and SEO metadata", async ({ page }) => {
@@ -156,8 +203,8 @@ test("available tools have their own static route and SEO metadata", async ({ pa
   ] as const;
 
   for (const [slug, title] of toolRoutes) {
-    await page.goto(`/tools/${slug}`);
-    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await navigateTo(page, `/tools/${slug}`);
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await expect(page).toHaveTitle(`${title} | Pixelcraft`);
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       "content",
@@ -166,13 +213,13 @@ test("available tools have their own static route and SEO metadata", async ({ pa
   }
 
   for (const unavailableTool of ["remove-bg", "html-image", "upscale"]) {
-    const response = await page.goto(`/tools/${unavailableTool}`);
+    const response = await navigateTo(page, `/tools/${unavailableTool}`);
     expect(response?.status()).toBe(404);
   }
 });
 
 test("FAQ page covers only active tools with five to ten focused entries", async ({ page }) => {
-  await page.goto("/faq");
+  await navigateTo(page, "/faq");
   await expect(page).toHaveTitle("FAQs & how-to guides | Pixelcraft");
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /available image tools/i);
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
@@ -222,7 +269,7 @@ test("FAQ page covers only active tools with five to ten focused entries", async
 
 test("every active feature page links to its own FAQ section", async ({ page }) => {
   const toolRoutes = [
-    ["compress", "/"],
+    ["compress", "/tools/compress"],
     ["resize", "/tools/resize"],
     ["crop", "/tools/crop"],
     ["convert", "/tools/convert"],
@@ -235,7 +282,7 @@ test("every active feature page links to its own FAQ section", async ({ page }) 
   ] as const;
 
   for (const [toolId, route] of toolRoutes) {
-    await page.goto(route);
+    await navigateTo(page, route);
     const faqLink = page.getByRole("link", { name: /FAQ and how-to guide/i });
     await expect(faqLink).toHaveAttribute("href", `/faq#${toolId}-faq`);
     await faqLink.click();
@@ -246,7 +293,7 @@ test("every active feature page links to its own FAQ section", async ({ page }) 
 
 test("shared Help / FAQs link is contextual, visible, and keyboard accessible", async ({ page }) => {
   const toolRoutes = [
-    ["compress", "/"],
+    ["compress", "/tools/compress"],
     ["resize", "/tools/resize"],
     ["crop", "/tools/crop"],
     ["convert", "/tools/convert"],
@@ -259,8 +306,8 @@ test("shared Help / FAQs link is contextual, visible, and keyboard accessible", 
   ] as const;
 
   for (const [toolId, route] of toolRoutes) {
-    await page.goto(route);
-    const helpLink = page.getByRole("link", { name: "Help / FAQs", exact: true });
+    await navigateTo(page, route);
+    const helpLink = page.locator("header").getByRole("link", { name: "Help / FAQs", exact: true });
     await expect(helpLink).toBeVisible();
     await expect(helpLink).toHaveAttribute("href", `/faq#${toolId}-faq`);
     await page.setViewportSize({ width: 375, height: 812 });
@@ -268,21 +315,21 @@ test("shared Help / FAQs link is contextual, visible, and keyboard accessible", 
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 
-  await page.goto("/faq");
-  const faqHelpLink = page.getByRole("link", { name: "Help / FAQs", exact: true });
+  await navigateTo(page, "/faq");
+  const faqHelpLink = page.locator("header").getByRole("link", { name: "Help / FAQs", exact: true });
   await expect(faqHelpLink).toBeVisible();
   await expect(faqHelpLink).toHaveAttribute("href", "/faq");
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(faqHelpLink).toBeVisible();
 
-  const missingPage = await page.goto("/this-page-does-not-exist");
+  const missingPage = await navigateTo(page, "/this-page-does-not-exist");
   expect(missingPage?.status()).toBe(404);
-  const notFoundHelpLink = page.getByRole("link", { name: "Help / FAQs", exact: true });
+  const notFoundHelpLink = page.locator("header").getByRole("link", { name: "Help / FAQs", exact: true });
   await expect(notFoundHelpLink).toBeVisible();
   await expect(notFoundHelpLink).toHaveAttribute("href", "/faq");
 
-  await page.goto("/tools/html-to-image");
-  const keyboardHelpLink = page.getByRole("link", { name: "Help / FAQs", exact: true });
+  await navigateTo(page, "/tools/html-to-image");
+  const keyboardHelpLink = page.locator("header").getByRole("link", { name: "Help / FAQs", exact: true });
   await keyboardHelpLink.focus();
   await expect(keyboardHelpLink).toBeFocused();
   await page.keyboard.press("Enter");
@@ -290,9 +337,83 @@ test("shared Help / FAQs link is contextual, visible, and keyboard accessible", 
   await expect(page.locator("#html-to-image-faq-heading")).toBeInViewport();
 });
 
+test("tool pages have a Home link and show only their own FAQ", async ({ page }) => {
+  const toolRoutes = [
+    ["compress", "/tools/compress"],
+    ["resize", "/tools/resize"],
+    ["crop", "/tools/crop"],
+    ["convert", "/tools/convert"],
+    ["rotate", "/tools/rotate"],
+    ["watermark", "/tools/watermark"],
+    ["blur", "/tools/blur"],
+    ["edit", "/tools/edit"],
+    ["meme", "/tools/meme"],
+    ["html-to-image", "/tools/html-to-image"]
+  ] as const;
+
+  for (const [toolId, route] of toolRoutes) {
+    await navigateTo(page, route);
+    await expect(page.getByRole("link", { name: /Home/ }).filter({ visible: true }).first()).toHaveAttribute("href", "/");
+    const faqSection = page.locator(`#${toolId}-faq`);
+    await expect(faqSection).toHaveCount(1);
+    await expect(faqSection.locator("details")).toHaveCount(5);
+    await expect(page.locator("section[data-tool-id]")).toHaveCount(1);
+    await expect(page.getByRole("listbox", { name: "Image tools" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "All tools" })).toHaveCount(0);
+    await faqSection.locator("summary").first().click();
+    await expect(faqSection.locator("details").first().locator("p")).toBeVisible();
+  }
+});
+
+test("privacy page explains local processing and optional browser capture", async ({ page }) => {
+  await navigateTo(page, "/privacy");
+  await expect(page.getByRole("heading", { name: "Privacy, explained" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Image files stay in the browser" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Browser preferences" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "HTML editor and webpage previews" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Optional browser-tab capture" })).toBeVisible();
+  await expect(page.locator("main")).toContainText(/Web Worker/);
+  await expect(page.locator("main")).toContainText(/local storage/);
+  await expect(page.locator("main")).toContainText(/Pixelcraft does not fetch the page through its server/);
+  await expect(page.locator("main")).toContainText(/screen-capture prompt/);
+  await expect(page.getByRole("navigation", { name: "Footer navigation" }).getByRole("link", { name: "Credits" })).toHaveAttribute("href", "/credits");
+});
+
+test("credits page lists manifest dependencies with GitHub repository links", async ({ page }) => {
+  await navigateTo(page, "/credits");
+  await expect(page.getByRole("heading", { name: "Credits" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Runtime dependencies" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Development, test & build dependencies" })).toBeVisible();
+  await expect(page.locator("main")).toContainText(/transitive dependencies are not individually enumerated/);
+
+  const repositories: Record<string, string> = {
+    html2canvas: "https://github.com/niklasvh/html2canvas",
+    next: "https://github.com/vercel/next.js",
+    react: "https://github.com/facebook/react",
+    "react-dom": "https://github.com/facebook/react",
+    "@playwright/test": "https://github.com/microsoft/playwright",
+    "@types/node": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "@types/react": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "@types/react-dom": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    autoprefixer: "https://github.com/postcss/autoprefixer",
+    eslint: "https://github.com/eslint/eslint",
+    "eslint-config-next": "https://github.com/vercel/next.js",
+    postcss: "https://github.com/postcss/postcss",
+    tailwindcss: "https://github.com/tailwindlabs/tailwindcss",
+    typescript: "https://github.com/microsoft/TypeScript"
+  };
+  await expect(page.locator("a[data-dependency]")).toHaveCount(Object.keys(repositories).length);
+  for (const [dependency, repository] of Object.entries(repositories)) {
+    const link = page.locator(`a[data-dependency="${dependency}"]`);
+    await expect(link).toHaveAttribute("href", repository);
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", /noopener/);
+  }
+});
+
 test("HTML editor updates a sandboxed live preview and exports JPG and sanitized SVG", async ({ page }) => {
-  await page.goto("/tools/html-to-image");
-  await expect(page.getByRole("heading", { name: "HTML to image" })).toBeVisible();
+  await navigateTo(page, "/tools/html-to-image");
+  await expect(page.getByRole("heading", { name: "HTML to image", exact: true })).toBeVisible();
   await expect(page).toHaveTitle("HTML to image | Pixelcraft");
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /never fetched by our server/i);
 
@@ -325,7 +446,7 @@ test("HTML editor updates a sandboxed live preview and exports JPG and sanitized
 });
 
 test("webpage URL preview rejects private network targets without making a request", async ({ page }) => {
-  await page.goto("/tools/html-to-image");
+  await navigateTo(page, "/tools/html-to-image");
   const blockedRequests: string[] = [];
   page.on("request", (request) => {
     if (request.url().startsWith("http://127.0.0.1:3000/")) blockedRequests.push(request.url());
@@ -408,7 +529,7 @@ async function openCapturePreview(page: Page, captureMode: string) {
     contentType: "text/html",
     body: "<!doctype html><title>Preview target</title><p>Cross-origin preview</p>"
   }));
-  await page.goto("/tools/html-to-image");
+  await navigateTo(page, "/tools/html-to-image");
   await page.getByRole("tab", { name: "Webpage URL" }).click();
   await expect(page.getByRole("button", { name: "Capture & download JPG" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Webpage URL" }).fill("https://capture.test/example");
@@ -511,11 +632,11 @@ test.describe("URL browser-tab capture", () => {
 test("mobile tool navigation preserves the selected image batch", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await uploadPng(page);
-  await page.getByRole("button", { name: /Compress image/ }).filter({ visible: true }).first().click();
-  await page.getByRole("option", { name: /Resize image/ }).click();
+  await page.getByRole("link", { name: /Home/ }).filter({ visible: true }).first().click();
+  await page.locator('a[href="/tools/resize"]').click();
 
   await expect(page).toHaveURL(/\/tools\/resize$/);
-  await expect(page.getByRole("heading", { name: "Resize image" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Resize image", exact: true })).toBeVisible();
   await expect(page.getByText("pixelcraft-e2e.png", { exact: true }).first()).toBeVisible();
 });
 
@@ -533,7 +654,7 @@ test("PNG compression selects PNG and creates a valid PNG output", async ({ page
 });
 
 test("JPG conversion creates valid PNG, WebP, JPEG, GIF, and explicitly raster SVG files", async ({ page }) => {
-  await page.goto("/tools/convert");
+  await navigateTo(page, "/tools/convert");
   await uploadJpeg(page);
   await expect(page.getByRole("region", { name: "Format preview" })).toContainText("JPG / JPEG → WebP");
   const formats = [
@@ -592,7 +713,7 @@ test("JPG conversion creates valid PNG, WebP, JPEG, GIF, and explicitly raster S
 });
 
 test("GIF output preserves transparent pixels from transparent image inputs", async ({ page }) => {
-  await page.goto("/tools/convert");
+  await navigateTo(page, "/tools/convert");
   const base64 = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 2;
@@ -616,7 +737,7 @@ test("GIF output preserves transparent pixels from transparent image inputs", as
 });
 
 test("JPEG conversion fills transparent source pixels with the selected background", async ({ page }) => {
-  await page.goto("/tools/convert");
+  await navigateTo(page, "/tools/convert");
   const base64 = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 64;

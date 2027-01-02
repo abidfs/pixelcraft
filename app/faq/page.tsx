@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getToolFaqPath, toolFaqs } from "../../lib/tool-faqs";
+import { getToolFaqPath } from "../../lib/tool-faqs";
 import { tools } from "../../lib/tools";
 import SiteHeader from "../../components/organisms/SiteHeader";
+import SiteFooter from "../../components/organisms/SiteFooter";
+import ToolFaqSection from "../../components/organisms/ToolFaqSection";
 
 export const metadata: Metadata = {
   title: "FAQs & how-to guides",
@@ -16,25 +18,13 @@ export const metadata: Metadata = {
   }
 };
 
-const activeToolFaqs = tools
-  .filter((tool) => tool.available)
-  .map((tool) => {
-    const faqs = toolFaqs[tool.id];
-    if (!faqs) {
-      throw new Error(`FAQ content is missing for available tool "${tool.id}".`);
-    }
-    return { tool, faqs };
-  });
+const activeTools = tools.filter((tool) => tool.available);
 
 export default function FaqPage() {
   return (
     <main className="min-h-screen bg-slate-50 text-ink">
       <SiteHeader
-        actions={(
-          <Link href="/" className="whitespace-nowrap text-sm font-semibold text-slate-600 hover:text-accent">
-            Back to image tools
-          </Link>
-        )}
+        navigation={<Link href="/" className="transition hover:text-accent">Home</Link>}
       />
 
       <div className="mx-auto max-w-[960px] px-5 py-10 sm:px-8 sm:py-14">
@@ -45,7 +35,7 @@ export default function FaqPage() {
             Practical steps for each available tool. Choose a guide below, or jump straight to the feature you are using.
           </p>
           <nav aria-label="FAQ feature sections" className="mt-5 flex flex-wrap gap-2">
-            {activeToolFaqs.map(({ tool }) => (
+            {activeTools.map((tool) => (
               <a
                 key={tool.id}
                 href={getToolFaqPath(tool.id)}
@@ -58,37 +48,10 @@ export default function FaqPage() {
         </div>
 
         <div className="space-y-5">
-          {activeToolFaqs.map(({ tool, faqs }) => (
-            <section
-              key={tool.id}
-              id={`${tool.id}-faq`}
-              data-tool-id={tool.id}
-              aria-labelledby={`${tool.id}-faq-heading`}
-              className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
-            >
-              <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-4">
-                <h2 id={`${tool.id}-faq-heading`} className="text-xl font-bold tracking-tight">
-                  {tool.name}: FAQs &amp; how-to
-                </h2>
-                <Link href={tool.id === "html-to-image" ? "/tools/html-to-image" : `/tools/${tool.id}`} className="text-xs font-semibold text-accent hover:underline">
-                  Open {tool.name}
-                </Link>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {faqs.map(({ question, answer }) => (
-                  <details key={question} className="group py-4 first:pt-0 last:pb-0">
-                    <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-sm font-semibold text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent">
-                      <span>{question}</span>
-                      <span aria-hidden="true" className="shrink-0 text-accent transition group-open:rotate-45">+</span>
-                    </summary>
-                    <p className="mt-2 max-w-3xl pr-8 text-sm leading-6 text-slate-600">{answer}</p>
-                  </details>
-                ))}
-              </div>
-            </section>
-          ))}
+          {activeTools.map((tool) => <ToolFaqSection key={tool.id} tool={tool} showToolLink />)}
         </div>
       </div>
+      <SiteFooter />
     </main>
   );
 }

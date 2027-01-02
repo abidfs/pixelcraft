@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import SiteHeader from "./SiteHeader";
+import SiteFooter from "./SiteFooter";
+import ToolFaqSection from "./ToolFaqSection";
+import { getToolDefinition } from "../../lib/tools";
 import { mapCaptureCrop } from "../../features/html-to-image/capture-crop";
 import { validateWebpageUrl } from "../../features/html-to-image/url-validation";
 
@@ -39,6 +42,11 @@ const DEFAULT_HTML = `<style>
 const PREVIEW_POLICY = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; script-src 'none'";
 const OUTPUT_WIDTH = 1200;
 const OUTPUT_HEIGHT = 800;
+const htmlToImageTool = (() => {
+  const tool = getToolDefinition("html-to-image");
+  if (!tool) throw new Error("The HTML-to-image tool is missing from the tool registry.");
+  return tool;
+})();
 
 function makePreviewDocument(source: string): string {
   const parsed = new DOMParser().parseFromString(source, "text/html");
@@ -134,6 +142,7 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 export default function HtmlToImageWorkspace() {
+  const tool = htmlToImageTool;
   const [mode, setMode] = useState<PreviewMode>("html");
   const [html, setHtml] = useState(DEFAULT_HTML);
   const [urlInput, setUrlInput] = useState("");
@@ -311,10 +320,16 @@ export default function HtmlToImageWorkspace() {
 
   return (
     <main className="min-h-screen bg-slate-50 text-ink">
-      <SiteHeader faqHref="/faq#html-to-image-faq" />
+      <SiteHeader
+        faqHref="/faq#html-to-image-faq"
+        navigation={<Link href="/" className="transition hover:text-accent">Home</Link>}
+      />
 
       <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-8 sm:py-10">
         <div className="mb-6">
+          <Link href="/" className="inline-flex text-sm font-semibold text-accent hover:underline">
+            ← Home
+          </Link>
           <p className="text-xs font-bold uppercase tracking-[.16em] text-accent">Advanced tool</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">HTML to image</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
@@ -466,7 +481,11 @@ export default function HtmlToImageWorkspace() {
             )}
           </section>
         </div>
+        <div className="mx-auto mt-8 max-w-4xl">
+          <ToolFaqSection tool={tool} />
+        </div>
       </div>
+      <SiteFooter />
     </main>
   );
 }

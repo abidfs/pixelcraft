@@ -1,21 +1,18 @@
 "use client";
 
-import { ChangeEvent, DragEvent, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ChangeEvent, DragEvent, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ImageEditor } from "./ImageEditor";
 import SiteHeader from "./SiteHeader";
-import { formatBytes, getToolPath, EditorSticker, FramePreset, Settings, StickerKind, ToolDefinition, ToolId, tools } from "../../lib/tools";
+import SiteFooter from "./SiteFooter";
+import ToolFaqSection from "./ToolFaqSection";
+import { formatBytes, EditorSticker, FramePreset, Settings, StickerKind, ToolDefinition, ToolId, tools } from "../../lib/tools";
 import { getToolFaqPath } from "../../lib/tool-faqs";
 import { useImageWorkspace } from "../../features/image-tools/workspace-context";
 import { NumberField } from "../atoms/NumberField";
 import { Toggle } from "../atoms/Toggle";
 import { Slider } from "../molecules/Slider";
 import { ThemedSelect } from "../molecules/ThemedSelect";
-
-function Icon({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <span aria-hidden="true" className={`inline-flex items-center justify-center ${className}`}>{children}</span>;
-}
 
 function ConversionPreview({
   item,
@@ -81,135 +78,8 @@ function ConversionPreview({
   );
 }
 
-function ToolPicker({
-  activeTool,
-  onSelect
-}: {
-  activeTool: ToolId;
-  onSelect: (tool: ToolId) => void;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const selectedTool = tools.find((tool) => tool.id === activeTool)!;
-
-  useEffect(() => {
-    if (!isOpen) return;
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]')?.focus();
-    function onPointerDown(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [isOpen]);
-
-  function moveFocus(current: HTMLButtonElement, direction: -1 | 1 | "first" | "last") {
-    const options = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []);
-    if (!options.length) return;
-    const currentIndex = options.indexOf(current);
-    const nextIndex = direction === "first"
-      ? 0
-      : direction === "last"
-        ? options.length - 1
-        : (currentIndex + direction + options.length) % options.length;
-    options[nextIndex].focus();
-  }
-
-  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setIsOpen(false);
-      triggerRef.current?.focus();
-      return;
-    }
-    if (event.key === "Tab") {
-      setIsOpen(false);
-      return;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
-      event.preventDefault();
-      moveFocus(
-        event.target as HTMLButtonElement,
-        event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : event.key === "Home" ? "first" : "last"
-      );
-    }
-  }
-
-  return (
-    <div
-      ref={rootRef}
-      className="relative min-w-0 flex-1"
-    >
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        aria-controls="mobile-tool-options"
-        onClick={() => setIsOpen((open) => !open)}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setIsOpen(true);
-          }
-        }}
-        className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-ink shadow-sm transition hover:border-accent/40"
-      >
-        <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-light text-sm font-semibold text-accent">{selectedTool.icon}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">{selectedTool.name}</span>
-          <span className="block text-[10px] text-slate-400">{selectedTool.category}{selectedTool.available ? "" : " · Soon"}</span>
-        </span>
-        <span aria-hidden="true" className={`text-xs text-slate-400 transition ${isOpen ? "rotate-180" : ""}`}>⌄</span>
-      </button>
-      {isOpen && (
-        <div
-          ref={menuRef}
-          id="mobile-tool-options"
-          role="listbox"
-          aria-label="Image tools"
-          onKeyDown={onMenuKeyDown}
-          className="absolute left-0 right-0 top-full z-30 mt-2 max-h-[55vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl"
-        >
-          {(["Essentials", "Creative", "Advanced"] as const).map((category) => (
-            <div key={category} role="group" aria-label={category} className="mb-1 last:mb-0">
-              <div className="px-2.5 pb-1 pt-2 text-[9px] font-bold uppercase tracking-[.14em] text-slate-400">{category}</div>
-              {tools.filter((tool) => tool.category === category).map((tool) => (
-                <button
-                  key={tool.id}
-                  type="button"
-                  role="option"
-                  aria-selected={activeTool === tool.id}
-                  tabIndex={activeTool === tool.id ? 0 : -1}
-                  disabled={!tool.available}
-                  onClick={() => {
-                    onSelect(tool.id);
-                    setIsOpen(false);
-                    triggerRef.current?.focus();
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
-                    activeTool === tool.id ? "bg-accent-light text-accent" : "text-slate-600 hover:bg-slate-50 hover:text-ink"
-                  }`}
-                >
-                  <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-sm font-semibold">{tool.icon}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs font-semibold">{tool.name}</span>
-                  {!tool.available && <span className="text-[9px] font-bold uppercase tracking-wide text-slate-400">Soon</span>}
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function ToolWorkspace({ tool }: { tool: ToolId }) {
-  const router = useRouter();
-  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [isDragging, setIsDragging] = useState(false);
-  const [showAllTools, setShowAllTools] = useState(false);
   const [previewDimensions, setPreviewDimensions] = useState<{ itemId: string; width: number; height: number } | null>(null);
   const {
     settings,
@@ -228,7 +98,6 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
     downloadAll
   } = useImageWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
-  const mobileToolsDialogRef = useRef<HTMLDialogElement>(null);
 
   const selectedTool = tools.find((entry) => entry.id === tool)!;
   const previewItem = items.find((item) => item.id === previewItemId) ?? items[0];
@@ -238,32 +107,6 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
   const availableCount = items.filter((item) => item.status === "done").length;
   const totalOriginal = items.reduce((total, item) => total + item.file.size, 0);
   const totalOutput = items.reduce((total, item) => total + (item.output?.blob.size ?? 0), 0);
-
-  useEffect(() => {
-    const savedTheme = window.localStorage.getItem("pixelcraft-theme");
-    const initialTheme =
-      savedTheme === "dark" || savedTheme === "light"
-        ? savedTheme
-        : window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light";
-    setTheme(initialTheme);
-    document.documentElement.dataset.theme = initialTheme;
-  }, []);
-
-  useEffect(() => {
-    const dialog = mobileToolsDialogRef.current;
-    if (!dialog) return;
-    if (showAllTools && !dialog.open) dialog.showModal();
-    if (!showAllTools && dialog.open) dialog.close();
-  }, [showAllTools]);
-
-  function toggleTheme() {
-    const nextTheme = theme === "light" ? "dark" : "light";
-    setTheme(nextTheme);
-    document.documentElement.dataset.theme = nextTheme;
-    window.localStorage.setItem("pixelcraft-theme", nextTheme);
-  }
 
   function onInputChange(event: ChangeEvent<HTMLInputElement>) {
     if (event.target.files) addFiles(event.target.files);
@@ -280,26 +123,9 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
     <main className="min-h-screen">
       <SiteHeader
         faqHref={getToolFaqPath(tool)}
-        navigation={(
-          <>
-            <a href="#tools" className="transition hover:text-accent">Tools</a>
-            <a href="#how-it-works" className="transition hover:text-accent">How it works</a>
-            <a href="#privacy" className="transition hover:text-accent">Privacy</a>
-          </>
-        )}
+        navigation={<Link href="/" className="transition hover:text-accent">Home</Link>}
         actions={(
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-              aria-pressed={theme === "dark"}
-              title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-accent/40 hover:text-accent"
-            >
-              <span aria-hidden="true" className="text-sm">{theme === "light" ? "☾" : "☀"}</span>
-              <span className="hidden sm:inline">{theme === "light" ? "Dark" : "Light"}</span>
-            </button>
             <div className="flex items-center gap-2 rounded-full bg-accent-light px-3 py-1.5 text-xs font-semibold text-accent">
               <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-40" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" /></span>
               100% on-device
@@ -308,96 +134,31 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
         )}
       />
 
-      <section className="mx-auto max-w-[1440px] px-5 pb-8 pt-6 sm:px-8 sm:pt-14">
-        <div className="mx-auto max-w-3xl text-center">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-white px-3 py-1.5 text-xs font-semibold text-accent shadow-sm sm:mb-4">
-            <Icon className="text-sm">✳</Icon> YOUR IMAGES NEVER LEAVE YOUR DEVICE
+      <section className="mx-auto max-w-[1080px] px-5 pb-10 pt-8 sm:px-8 sm:pb-14 sm:pt-10">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Link href="/" className="inline-flex text-sm font-semibold text-accent hover:underline">
+              ← Home
+            </Link>
+            <div className="mb-1 mt-4 text-[11px] font-bold uppercase tracking-[.14em] text-accent">{selectedTool.category} tool</div>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{selectedTool.name}</h1>
+            <p className="mt-1 text-sm text-slate-500">{selectedTool.description}</p>
+            <Link
+              href={getToolFaqPath(tool)}
+              className="mt-2 inline-flex text-sm font-semibold text-accent underline-offset-4 hover:underline"
+            >
+              Read the {selectedTool.name} FAQ and how-to guide
+            </Link>
           </div>
-          <h1 className="text-3xl font-semibold tracking-[-.045em] text-ink sm:text-[52px] sm:leading-[1.08]">
-            Good images. <span className="text-accent">No upload.</span>
-          </h1>
-          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600 sm:mt-4 sm:text-lg sm:leading-7">
-            The image tools you need, running privately in your browser. Pick a tool, drop in your files, and make something good.
-          </p>
-          <Link
-            href={getToolFaqPath(tool)}
-            className="mt-3 inline-flex text-sm font-semibold text-accent underline-offset-4 hover:underline"
-          >
-            Read the {selectedTool.name} FAQ and how-to guide
-          </Link>
+          {items.length > 0 && (
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={clearQueue} disabled={isProcessing} className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-white hover:text-ink disabled:opacity-40">Clear all</button>
+              {availableCount > 0 && <button type="button" onClick={downloadAll} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-ink shadow-sm transition hover:border-accent/40">Download all</button>}
+            </div>
+          )}
         </div>
 
-        <div className="mx-auto mt-6 grid max-w-[1240px] gap-5 sm:mt-10 lg:grid-cols-[244px_minmax(0,1fr)]">
-          <div className="lg:hidden">
-            <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-card">
-              <div className="flex items-center justify-between gap-3">
-                <ToolPicker activeTool={tool} onSelect={(selectedTool) => router.push(getToolPath(selectedTool))} />
-                <button
-                  type="button"
-                  onClick={() => setShowAllTools(true)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-ink shadow-sm transition hover:border-accent/40 hover:text-accent"
-                >
-                  <span aria-hidden="true">☷</span>
-                  All tools
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <aside id="tools" className="hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-card lg:sticky lg:top-[88px] lg:block lg:h-fit">
-            <div className="px-3 pb-2 pt-2 text-[10px] font-bold uppercase tracking-[.15em] text-slate-400">Your toolkit</div>
-            {(["Essentials", "Creative", "Advanced"] as const).map((category) => (
-              <div key={category} className="mb-2">
-                <div className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[.12em] text-slate-400">{category}</div>
-                {tools.filter((tool) => tool.category === category).map((entry) => (
-                  entry.available ? (
-                    <Link
-                      key={entry.id}
-                      href={getToolPath(entry.id)}
-                      aria-current={tool === entry.id ? "page" : undefined}
-                      className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
-                        tool === entry.id ? "bg-accent-light text-accent" : "text-slate-600 hover:bg-slate-50 hover:text-ink"
-                      }`}
-                    >
-                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[15px] font-semibold ${
-                        tool === entry.id ? "bg-white text-accent shadow-sm" : "bg-slate-100 text-slate-500 group-hover:text-accent"
-                      }`}>{entry.icon}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold">{entry.name}</span>
-                      </span>
-                    </Link>
-                  ) : (
-                    <button key={entry.id} type="button" disabled aria-disabled="true" className="group flex w-full cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-left text-slate-400 opacity-70">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[15px] font-semibold">{entry.icon}</span>
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{entry.name}</span>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide">Soon</span>
-                    </button>
-                  )
-                ))}
-              </div>
-            ))}
-            <div className="mx-2 mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/80 px-3 py-3 text-center">
-              <span className="text-[9px] font-bold uppercase tracking-[.14em] text-slate-400">A little room for later</span>
-              <div className="mt-1 text-[11px] leading-4 text-slate-400">Ad space, only when you’re ready.</div>
-            </div>
-          </aside>
-
-          <section className="min-w-0">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <div className="mb-1 text-[11px] font-bold uppercase tracking-[.14em] text-accent">{selectedTool.category} tool</div>
-                <h2 className="text-2xl font-semibold tracking-tight text-ink">{selectedTool.name}</h2>
-                <p className="mt-1 text-sm text-slate-500">{selectedTool.description}</p>
-              </div>
-              {items.length > 0 && (
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={clearQueue} disabled={isProcessing} className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-white hover:text-ink disabled:opacity-40">Clear all</button>
-                  {availableCount > 0 && <button type="button" onClick={downloadAll} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-ink shadow-sm transition hover:border-accent/40">Download all</button>}
-                </div>
-              )}
-            </div>
-
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
               <div className="min-w-0 space-y-4">
                 <div
                   onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }}
@@ -507,83 +268,12 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
                 <ToolSettingsCard tool={tool} selectedTool={selectedTool} settings={settings} update={setSetting} imageAspect={previewAspect} />
               </div>
             </div>
-          </section>
-        </div>
-
-        <dialog
-          ref={mobileToolsDialogRef}
-          aria-labelledby="all-tools-title"
-          onCancel={() => setShowAllTools(false)}
-          onClose={() => setShowAllTools(false)}
-          className="mobile-tools-dialog fixed inset-x-0 bottom-0 m-0 max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-4 shadow-2xl lg:hidden"
-        >
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-[.14em] text-accent">Pixelcraft tools</div>
-              <h2 id="all-tools-title" className="mt-1 text-xl font-semibold text-ink">All tools</h2>
-            </div>
-            <button type="button" onClick={() => setShowAllTools(false)} aria-label="Close all tools" className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-lg text-slate-600 hover:bg-slate-200">×</button>
-          </div>
-          {(["Essentials", "Creative", "Advanced"] as const).map((category) => (
-            <section key={category} className="mb-4">
-              <h3 className="mb-2 text-[10px] font-bold uppercase tracking-[.14em] text-slate-400">{category}</h3>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {tools.filter((entry) => entry.category === category).map((entry) => (
-                  entry.available ? (
-                    <Link
-                      key={entry.id}
-                      href={getToolPath(entry.id)}
-                      aria-current={tool === entry.id ? "page" : undefined}
-                      onClick={() => setShowAllTools(false)}
-                      className={`flex min-h-[58px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
-                        tool === entry.id
-                          ? "border-accent/30 bg-accent-light text-accent"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-sm font-semibold">{entry.icon}</span>
-                      <span className="min-w-0 truncate text-xs font-semibold">{entry.name}</span>
-                    </Link>
-                  ) : (
-                    <button key={entry.id} type="button" disabled className="flex min-h-[58px] cursor-not-allowed items-center gap-2 rounded-xl border border-slate-200 px-2.5 py-2 text-left text-slate-400 opacity-70">
-                      <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-sm font-semibold">{entry.icon}</span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-xs font-semibold">{entry.name}</span>
-                        <span className="text-[9px] font-bold uppercase tracking-wide">Soon</span>
-                      </span>
-                    </button>
-                  )
-                ))}
-              </div>
-            </section>
-          ))}
-        </dialog>
-
-        <section id="how-it-works" className="mx-auto mt-14 max-w-[1240px] border-t border-slate-200 pt-8">
-          <div className="grid gap-4 sm:grid-cols-3">
-            {[
-              ["01", "Choose a tool", "Pick the image task that fits what you need."],
-              ["02", "Add your images", "Drop in one file or batch-process a few together."],
-              ["03", "Save your result", "Your browser does the work. Save the finished file."]
-            ].map(([number, title, detail]) => (
-              <div key={number} className="flex gap-3 px-1">
-                <span className="text-xs font-bold tracking-wide text-accent">{number}</span>
-                <div><h3 className="text-xs font-semibold text-ink">{title}</h3><p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p></div>
-              </div>
-            ))}
-          </div>
-        </section>
-        <div id="privacy" className="mx-auto mt-9 max-w-[1240px] rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3 text-center text-[11px] leading-5 text-emerald-900">
-          <strong>Local means local.</strong> Files are read directly by your browser and processed on your device. Pixelcraft has no image-upload endpoint.
+        <div className="mt-8">
+          <ToolFaqSection tool={selectedTool} />
         </div>
       </section>
 
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-2 px-5 py-5 text-[10px] text-slate-400 sm:flex-row sm:px-8">
-          <span>© 2026 Pixelcraft. Made for your pixels, and your privacy.</span>
-          <span>Built to work quietly in your browser.</span>
-        </div>
-      </footer>
+      <SiteFooter />
     </main>
   );
 }

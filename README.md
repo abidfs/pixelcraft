@@ -29,7 +29,7 @@ Use the Node.js version pinned in `.nvmrc`. `npm run build` creates the static s
 
 ## Architecture and coding standards
 
-- Keep route entries in `app/` as server components. The root route uses compression; each enabled tool has its own static `/tools/<tool-id>` page and page-specific title/description metadata. Do not create routes for catalog entries that are unavailable.
+- Keep route entries in `app/` as server components. The root route is the categorized tool directory; each enabled tool has its own static `/tools/<tool-id>` page and page-specific title/description metadata. Privacy and credits have dedicated routes. Do not create routes for catalog entries that are unavailable.
 - Organize reusable UI by atomic design: `components/atoms` for single controls, `components/molecules` for composed controls, and `components/organisms` for complete workspace sections. Keep route composition in `app/`, not in shared controls.
 - Keep image queue and settings state in `features/image-tools/workspace-context.tsx` so navigation between tool routes does not discard the current batch. Keep image processing in `features/image-tools/`; `workers/image-worker.ts` is only the worker message adapter.
 - Use `ToolId`, `Settings`, and the tool catalog as the source of truth. Add a new tool to the catalog, provide its settings and local processor, then add its explicit route, SEO metadata, and deterministic browser coverage. Do not expose routes for unavailable tools. The HTML-to-image workspace is a dedicated browser-only route and does not use the image batch processor.
