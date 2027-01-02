@@ -219,11 +219,11 @@ export const toolFaqs: Partial<Record<ToolId, readonly ToolFaq[]>> = {
     },
     {
       question: "How do I download my design?",
-      answer: "With HTML editor selected, choose Download JPG or Download SVG above the preview. JPG is exported at 1200 × 800 pixels; SVG contains embedded HTML as raster-compatible content, not vectorized artwork."
+      answer: "With HTML editor selected, choose Download JPG or Download SVG above the preview. JPG is exported at 1200 × 800 pixels; SVG contains embedded HTML as raster-compatible content, not vectorized artwork. For a Webpage URL preview, use Capture & download JPG instead; URL previews do not have an SVG export."
     },
     {
-      question: "Why can't I export a webpage URL?",
-      answer: "Browser security prevents Pixelcraft from reading cross-origin webpage content for export. URL previews are displayed in the browser only; use the HTML editor to create an exportable design."
+      question: "How do I save a webpage URL preview?",
+      answer: "Load the page in Webpage URL mode, keep its preview visible, and select Capture & download JPG. In the browser's screen-capture prompt, explicitly allow capture and choose the current Pixelcraft browser tab. The visible preview is captured locally and downloaded as a 1200 × 800 JPG; it is not uploaded. This requires browser support for tab capture in a secure context. If you cancel or deny permission, or choose a non-browser surface, no image is saved. URL previews are raster-only and cannot be exported as SVG."
     }
   ]
 };

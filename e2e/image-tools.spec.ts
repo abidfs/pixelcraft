@@ -209,6 +209,15 @@ test("FAQ page covers only active tools with five to ten focused entries", async
 
   await expect(page.locator('section[data-tool-id="remove-bg"]')).toHaveCount(0);
   await expect(page.locator('section[data-tool-id="upscale"]')).toHaveCount(0);
+
+  const htmlFaq = page.locator("#html-to-image-faq");
+  await expect(htmlFaq.getByText("How do I save a webpage URL preview?")).toBeVisible();
+  await expect(htmlFaq).toContainText(/Capture & download JPG/);
+  await expect(htmlFaq).toContainText(/explicitly allow capture and choose the current Pixelcraft browser tab/i);
+  await expect(htmlFaq).toContainText(/captured locally/i);
+  await expect(htmlFaq).toContainText(/raster-only and cannot be exported as SVG/i);
+  await expect(htmlFaq).toContainText(/cancel or deny permission/i);
+  await expect(htmlFaq.getByText("Why can't I export a webpage URL?")).toHaveCount(0);
 });
 
 test("every active feature page links to its own FAQ section", async ({ page }) => {
