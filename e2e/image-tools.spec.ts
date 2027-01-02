@@ -244,6 +244,52 @@ test("every active feature page links to its own FAQ section", async ({ page }) 
   }
 });
 
+test("shared Help / FAQs link is contextual, visible, and keyboard accessible", async ({ page }) => {
+  const toolRoutes = [
+    ["compress", "/"],
+    ["resize", "/tools/resize"],
+    ["crop", "/tools/crop"],
+    ["convert", "/tools/convert"],
+    ["rotate", "/tools/rotate"],
+    ["watermark", "/tools/watermark"],
+    ["blur", "/tools/blur"],
+    ["edit", "/tools/edit"],
+    ["meme", "/tools/meme"],
+    ["html-to-image", "/tools/html-to-image"]
+  ] as const;
+
+  for (const [toolId, route] of toolRoutes) {
+    await page.goto(route);
+    const helpLink = page.getByRole("link", { name: "Help / FAQs", exact: true });
+    await expect(helpLink).toBeVisible();
+    await expect(helpLink).toHaveAttribute("href", `/faq#${toolId}-faq`);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(helpLink).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+
+  await page.goto("/faq");
+  const faqHelpLink = page.getByRole("link", { name: "Help / FAQs", exact: true });
+  await expect(faqHelpLink).toBeVisible();
+  await expect(faqHelpLink).toHaveAttribute("href", "/faq");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(faqHelpLink).toBeVisible();
+
+  const missingPage = await page.goto("/this-page-does-not-exist");
+  expect(missingPage?.status()).toBe(404);
+  const notFoundHelpLink = page.getByRole("link", { name: "Help / FAQs", exact: true });
+  await expect(notFoundHelpLink).toBeVisible();
+  await expect(notFoundHelpLink).toHaveAttribute("href", "/faq");
+
+  await page.goto("/tools/html-to-image");
+  const keyboardHelpLink = page.getByRole("link", { name: "Help / FAQs", exact: true });
+  await keyboardHelpLink.focus();
+  await expect(keyboardHelpLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/faq#html-to-image-faq$/);
+  await expect(page.locator("#html-to-image-faq-heading")).toBeInViewport();
+});
+
 test("HTML editor updates a sandboxed live preview and exports JPG and sanitized SVG", async ({ page }) => {
   await page.goto("/tools/html-to-image");
   await expect(page.getByRole("heading", { name: "HTML to image" })).toBeVisible();

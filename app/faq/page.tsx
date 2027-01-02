@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getToolFaqPath, toolFaqs } from "../../lib/tool-faqs";
 import { tools } from "../../lib/tools";
+import SiteHeader from "../../components/organisms/SiteHeader";
 
 export const metadata: Metadata = {
   title: "FAQs & how-to guides",
@@ -28,17 +29,13 @@ const activeToolFaqs = tools
 export default function FaqPage() {
   return (
     <main className="min-h-screen bg-slate-50 text-ink">
-      <header className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto flex h-[68px] max-w-[1080px] items-center justify-between px-5 sm:px-8">
-          <Link href="/" className="flex items-center gap-2.5" aria-label="Pixelcraft home">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-lg font-bold text-white">p</span>
-            <span className="text-[17px] font-bold tracking-tight">pixelcraft<span className="text-accent">.</span></span>
-          </Link>
-          <Link href="/" className="text-sm font-semibold text-accent hover:underline">
+      <SiteHeader
+        actions={(
+          <Link href="/" className="whitespace-nowrap text-sm font-semibold text-slate-600 hover:text-accent">
             Back to image tools
           </Link>
-        </div>
-      </header>
+        )}
+      />
 
       <div className="mx-auto max-w-[960px] px-5 py-10 sm:px-8 sm:py-14">
         <div className="mb-10 max-w-2xl">
@@ -67,7 +64,7 @@ export default function FaqPage() {
               id={`${tool.id}-faq`}
               data-tool-id={tool.id}
               aria-labelledby={`${tool.id}-faq-heading`}
-              className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
+              className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
             >
               <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-4">
                 <h2 id={`${tool.id}-faq-heading`} className="text-xl font-bold tracking-tight">

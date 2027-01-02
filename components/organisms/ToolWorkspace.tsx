@@ -4,6 +4,7 @@ import { ChangeEvent, DragEvent, useEffect, useRef, useState, type KeyboardEvent
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ImageEditor } from "./ImageEditor";
+import SiteHeader from "./SiteHeader";
 import { formatBytes, getToolPath, EditorSticker, FramePreset, Settings, StickerKind, ToolDefinition, ToolId, tools } from "../../lib/tools";
 import { getToolFaqPath } from "../../lib/tool-faqs";
 import { useImageWorkspace } from "../../features/image-tools/workspace-context";
@@ -277,17 +278,16 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
 
   return (
     <main className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex h-[68px] max-w-[1440px] items-center justify-between px-5 sm:px-8">
-          <Link href="/" className="flex items-center gap-2.5" aria-label="Pixelcraft home">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-lg font-bold text-white">p</span>
-            <span className="text-[17px] font-bold tracking-tight text-ink">pixelcraft<span className="text-accent">.</span></span>
-          </Link>
-          <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex" aria-label="Main navigation">
+      <SiteHeader
+        faqHref={getToolFaqPath(tool)}
+        navigation={(
+          <>
             <a href="#tools" className="transition hover:text-accent">Tools</a>
             <a href="#how-it-works" className="transition hover:text-accent">How it works</a>
             <a href="#privacy" className="transition hover:text-accent">Privacy</a>
-          </nav>
+          </>
+        )}
+        actions={(
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -305,8 +305,8 @@ export default function ToolWorkspace({ tool }: { tool: ToolId }) {
               100% on-device
             </div>
           </div>
-        </div>
-      </header>
+        )}
+      />
 
       <section className="mx-auto max-w-[1440px] px-5 pb-8 pt-6 sm:px-8 sm:pt-14">
         <div className="mx-auto max-w-3xl text-center">

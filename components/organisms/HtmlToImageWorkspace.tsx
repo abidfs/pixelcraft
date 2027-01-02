@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import SiteHeader from "./SiteHeader";
 import { mapCaptureCrop } from "../../features/html-to-image/capture-crop";
 import { validateWebpageUrl } from "../../features/html-to-image/url-validation";
 
@@ -310,14 +311,7 @@ export default function HtmlToImageWorkspace() {
 
   return (
     <main className="min-h-screen bg-slate-50 text-ink">
-      <header className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto flex h-[68px] max-w-[1440px] items-center px-5 sm:px-8">
-          <Link href="/" className="flex items-center gap-2.5" aria-label="Pixelcraft home">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-lg font-bold text-white">p</span>
-            <span className="text-[17px] font-bold tracking-tight">pixelcraft<span className="text-accent">.</span></span>
-          </Link>
-        </div>
-      </header>
+      <SiteHeader faqHref="/faq#html-to-image-faq" />
 
       <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-8 sm:py-10">
         <div className="mb-6">
